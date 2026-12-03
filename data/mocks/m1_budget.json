@@ -1,0 +1,19 @@
+{
+  "B_total": 1000000,
+  "minimums_categorie": {
+    "capteurs": 100000,
+    "bases": 300000,
+    "energie": 200000,
+    "recharge": 150000,
+    "protection": 250000
+  },
+  "maximums_categorie": {
+    "capteurs": 100000,
+    "bases": 300000,
+    "energie": 200000,
+    "recharge": 150000,
+    "protection": 250000
+  },
+  "zones_risque_eleve": ["Z01", "Z02"],
+  "plancher_zone_dt": 100000
+}
