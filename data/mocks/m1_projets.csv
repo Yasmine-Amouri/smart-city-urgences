@@ -1,0 +1,11 @@
+projet,categorie,zone,cout_dt,reduction_risque
+P01,capteurs,Z01,60000,90
+P02,capteurs,Z02,80000,100
+P03,bases,Z03,200000,220
+P04,bases,Z04,200000,180
+P05,energie,Z05,150000,140
+P06,energie,Z06,100000,120
+P07,recharge,Z07,100000,80
+P08,recharge,Z08,125000,110
+P09,protection,Z01,200000,260
+P10,protection,Z02,200000,240
