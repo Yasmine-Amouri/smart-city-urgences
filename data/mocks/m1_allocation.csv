@@ -1,0 +1,11 @@
+projet,categorie,zone,fraction,montant_dt
+P01,capteurs,Z01,1.0,60000
+P02,capteurs,Z02,0.5,40000
+P03,bases,Z03,1.0,200000
+P04,bases,Z04,0.5,100000
+P05,energie,Z05,1.0,150000
+P06,energie,Z06,0.5,50000
+P07,recharge,Z07,1.0,100000
+P08,recharge,Z08,0.4,50000
+P09,protection,Z01,1.0,200000
+P10,protection,Z02,0.25,50000
