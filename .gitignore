@@ -1,3 +1,6 @@
 __pycache__/
 .venv/
 gurobi.lic
+
+infos_m1.txt
+
