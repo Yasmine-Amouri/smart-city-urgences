@@ -1,0 +1,235 @@
+# M1 — Allocation du budget de préparation
+
+## Objectif
+
+M1 répartit le budget de préparation entre des projets liés au scénario central du
+projet : une inondation majeure. Il choisit une fraction de financement pour chaque
+projet afin de maximiser la réduction estimée du risque d'inondation, tout en respectant
+le budget disponible, les bornes par catégorie et les montants minimums destinés aux
+zones à risque élevé.
+
+Les données fournies actuellement sont des **mocks provisoires inventés pour tester le
+format et le solveur**. Elles ne proviennent ni du PDF ni d'une estimation validée par
+l'équipe.
+
+## Fichiers M1
+
+| Fichier | Rôle |
+|---|---|
+| `modules/m1_budget/model.py` | Formule et résout le programme linéaire avec Gurobi. |
+| `modules/m1_budget/__init__.py` | Fichier d'initialisation du paquet M1 ; il est actuellement vide. |
+| `core/contracts.py` | Définit et vérifie le format des sorties M1 attendues par les autres modules. |
+| `data/mocks/m1_projets.csv` | Entrée : projets, catégorie, zone, coût total et score de réduction du risque. |
+| `data/mocks/m1_budget.json` | Entrée : budget total, bornes budgétaires par catégorie et planchers par zone. |
+| `data/mocks/m1_allocation.csv` | Mock de sortie : fraction financée et montant alloué à chaque projet. |
+| `data/mocks/m1_budgets.json` | Mock de sortie : budgets transmis aux modules aval. |
+| `tests/test_m1_model.py` | Teste le solveur M1 sur les fichiers d'entrée et les contraintes du modèle. |
+| `tests/test_mock_m1.py` | Vérifie que les mocks de sortie respectent le contrat et que les totaux de catégorie correspondent aux budgets. |
+
+`m1_projets.csv` est une entrée du solveur. `m1_allocation.csv` est un exemple de
+résultat. Le solveur calcule lui-même les fractions et montants à partir des entrées ; il
+ne lit pas le CSV de sortie mock.
+
+## Données de démonstration
+
+Le mock contient dix projets, deux dans chacune des cinq catégories : `capteurs`,
+`bases`, `energie`, `recharge` et `protection`. Chaque projet appartient à **une seule
+catégorie et une seule zone**. P01 à P08 utilisent Z01 à Z08 ; P09 et P10 réutilisent
+Z01 et Z02. Le contrat cite les zones Z01 à Z20, mais le mock n'a pas besoin de couvrir
+les vingt zones.
+
+Dans `m1_projets.csv` :
+
+- `projet` identifie le projet (P01, P02, …) ;
+- `categorie` indique son enveloppe budgétaire ;
+- `zone` indique où il est réalisé ;
+- `cout_dt` est le coût du financement complet, en dinars tunisiens ;
+- `reduction_risque` est le score de réduction du risque si le projet est financé à 100 %.
+
+Les coûts et scores actuels sont fictifs. Le score est interprété comme une réduction
+du risque lié aux inondations, mais il n'a pas encore d'unité ni de méthode de calcul
+validée. Les données finales devront être comparées aux données communes de la ville
+et aux coûts retenus par l'équipe.
+
+Le budget total mock est de 1 000 000 DT. Il est réparti comme suit :
+
+| Catégorie | Montant du mock | Budget transmis ? |
+|---|---:|---|
+| capteurs | 100 000 DT | Oui : `B_capteurs` vers M2 |
+| bases | 300 000 DT | Oui : `B_bases` vers M3 |
+| energie | 200 000 DT | Oui : `B_energie` vers M6 |
+| recharge | 150 000 DT | Oui : `B_recharge` vers M7 |
+| protection | 250 000 DT | Non, conservé dans le détail `allocation` |
+| **Total de l'allocation** | **1 000 000 DT** | Les quatre enveloppes transmises totalisent 750 000 DT |
+
+`protection` reste dans l'allocation car le périmètre M1 du plan cite notamment les
+digues et les pompes. Le contrat actuel ne prévoit pas de `B_protection` pour un module
+aval. Les montants ci-dessus sont des valeurs provisoires, pas des exigences du PDF.
+
+## Formulation mathématique
+
+Soit `J` l'ensemble des projets, `w_j` le coût complet du projet `j`, `v_j` son
+score de réduction du risque, `c(j)` sa catégorie et `z(j)` sa zone.
+
+La variable de décision est :
+
+```text
+x_j = fraction du projet j financée
+0 <= x_j <= 1
+```
+
+Ainsi, le montant alloué au projet `j` est `w_j * x_j`. Par exemple, si P01 coûte
+60 000 DT et `x_P01 = 1`, son allocation vaut 60 000 DT ; si `x_P01 = 0.5`, elle
+vaut 30 000 DT. Chaque projet a sa propre variable : deux projets d'une même catégorie
+ne sont pas obligés d'avoir la même fraction.
+
+### Objectif
+
+```text
+Maximiser : somme pour j dans J de (v_j * x_j)
+```
+
+Le modèle maximise le score total de réduction du risque estimée.
+
+### Contraintes
+
+Budget total :
+
+```text
+Somme pour j dans J de (w_j * x_j) <= B_total
+```
+
+Bornes pour chaque catégorie `c` :
+
+```text
+B_c_min <= somme des (w_j * x_j) pour les projets j de catégorie c <= B_c_max
+```
+
+Le montant de catégorie est donc la somme des montants des projets qui lui appartiennent.
+Dans le JSON mock actuel, les minimums et maximums d'une catégorie sont égaux ; cela
+force son enveloppe au montant indiqué. Ce choix simplifie le mock, mais limite la
+capacité du solveur à arbitrer entre catégories.
+
+Plancher pour chaque zone déclarée à risque élevé :
+
+```text
+Somme des (w_j * x_j) pour les projets j situés dans la zone z >= P_z
+```
+
+Le plancher `P_z` est le montant minimum que les projets de la zone `z` doivent
+recevoir ensemble. Il sert à éviter qu'une zone prioritaire ne reçoive aucun financement.
+Z01 et Z02 sont les zones prioritaires du mock ; cette classification reste provisoire
+et devra provenir des données de risque de la ville.
+
+## Résolution par Gurobi et simplexe
+
+Les variables `x_j` sont continues et l'objectif comme les contraintes sont linéaires :
+M1 est un programme linéaire. Le code contient :
+
+```python
+modele.Params.Method = 1
+modele.optimize()
+```
+
+Dans Gurobi, `Method = 1` sélectionne le simplexe dual. L'appel à `optimize()` résout
+le modèle ; le code vérifie ensuite que le statut est `GRB.OPTIMAL`. Gurobi accepte
+directement les bornes `0 <= x_j <= 1`, les contraintes de budget et les
+inégalités. Il n'est donc pas nécessaire de réécrire manuellement toutes les contraintes
+en forme standard du simplexe dans le code.
+
+Le plan prévoit aussi, pour le rapport, une petite instance à deux variables à résoudre
+graphiquement, avec un tableau du simplexe à la main, puis avec Gurobi et le solveur
+d'Excel. Cette démonstration pédagogique est distincte du solveur complet décrit ici et
+reste à réaliser.
+
+## Interface d'appel et sorties
+
+La fonction du module est appelée sous la forme :
+
+```python
+solve(data: dict, upstream: dict, params: dict)
+```
+
+- `data["projets"]` contient le DataFrame de projets ;
+- `upstream` n'est pas utilisé : M1 est le premier module de la chaîne ;
+- `params` contient `B_total`, `minimums_categorie`, `maximums_categorie`,
+  `zones_risque_eleve` et `plancher_zone_dt`.
+
+La fonction renvoie un dictionnaire avec les champs prévus pour le résultat commun :
+
+- `status` : statut de résolution ;
+- `objective` : valeur de l'objectif ;
+- `tables` : tableaux à présenter ou exporter ;
+- `kpis` : réduction de risque, budget utilisé et budget restant ;
+- `outputs` : sorties contractuelles M1 destinées aux modules aval.
+
+Le dépôt ne définit pas encore de classe Python `ModuleResult`. Le retour de M1 est
+actuellement un dictionnaire qui suit la forme attendue. **Lors de l'intégration, il
+faudra vérifier avec le responsable du contrat d'interface si une classe commune est
+ajoutée et adapter le retour de M1 si nécessaire.**
+
+Dans `outputs`, `budgets` ne contient que `B_capteurs`, `B_bases`, `B_energie` et
+`B_recharge`, conformément à `core/contracts.py`. `allocation` contient les montants
+projet par projet, y compris la catégorie `protection`. `check_outputs("m1", outputs)`
+vérifie ces formats avant le retour de la fonction.
+
+## Tests
+
+Le test du solveur est :
+
+```bash
+python -m pytest tests/test_m1_model.py
+```
+
+`test_m1_model.py` charge les données d'entrée et appelle `solve()`. Il vérifie le statut
+optimal, la structure des sorties, `0 <= x_j <= 1`, le budget total, les bornes de
+chaque catégorie, les planchers de zones et la correspondance entre les allocations et
+les quatre budgets transmis aux autres modules. Il vérifie la cohérence du résultat pour
+le mock, pas la validité réelle des hypothèses ni des scores inventés.
+
+Le test des mocks de sortie est :
+
+```bash
+python -m pytest tests/test_mock_m1.py
+```
+
+`test_mock_m1.py` contrôle le contrat des fichiers `m1_budgets.json` et
+`m1_allocation.csv`, vérifie que chaque enveloppe est égale au total de sa catégorie et
+que les fractions restent entre 0 et 1. Il vérifie le mock de sortie sans lancer Gurobi.
+
+## Scénarios S0 et S3
+
+Le scénario central du projet est une inondation majeure. M1 contribue à la préparation
+de la ville face à cette inondation.
+
+- **S0 — Référence :** les données mock actuelles peuvent servir de cas de base quand
+  `solve()` est appelé sans modification des paramètres. `data/scenarios/S0.json` est
+  actuellement vide (`{}`). Le modèle M1 ne charge pas lui-même ce fichier : il n'y a pas
+  encore de moteur qui applique les scénarios.
+- **S3 — Budget réduit de 20 % :** le PDF décrit le budget réduit par division par 1,25,
+soit `B_total / 1.25 = 0.8 * B_total`. Pour le mock de 1 000 000 DT, cela donne
+  800 000 DT. S3 n'est pas encore implémenté ; `data/scenarios/S3.json` est également
+  vide, et `model.py` ne fait pas cette division.
+
+**Point de faisabilité à traiter avant S3 :** les minimums par catégorie du mock totalisent
+1 000 000 DT. Si on réduit seulement `B_total` à 800 000 DT, tout en gardant ces
+minimums, les contraintes sont incompatibles. Il faudra définir comment les bornes par
+catégorie évoluent dans S3 (par exemple les recalculer ou les rendre ajustables), puis
+tester le scénario. Ce choix métier doit être validé avec l'équipe ; il ne faut pas
+présenter une adaptation arbitraire comme une règle du PDF.
+
+## Points à valider avant les données finales
+
+1. Comparer les coûts et les projets mock aux données communes et aux hypothèses de
+   l'équipe ; confirmer les noms/formats de fichiers avec la personne responsable des
+   mocks.
+2. Remplacer les scores fictifs de `reduction_risque` par des estimations documentées
+   de réduction du risque d'inondation.
+3. Déterminer les zones à risque élevé et les planchers à partir des données de la ville ;
+   assurer que chaque zone prioritaire dispose de projets suffisants pour atteindre son
+   plancher.
+4. Valider les bornes minimales et maximales des catégories, notamment pour rendre
+   l'analyse S3 faisable.
+5. Confirmer la structure définitive de `ModuleResult` et raccorder M1 au pipeline.
+6. Ajouter ensuite la page Streamlit M1 et la démonstration à deux variables destinée
+   au rapport.
