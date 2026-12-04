@@ -1,4 +1,5 @@
 import math
+import numpy as np
 import gurobipy as gp
 from gurobipy import GRB
 import pandas as pd
@@ -19,27 +20,56 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+def _prepare_zones_and_sites(data: dict, params: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Accepte soit {'zones', 'sites'} (mocks), soit {'nodes'} (data/base Tunisie)."""
+    if "zones" in data and "sites" in data:
+        df_zones = data["zones"].copy()
+        df_sites = data["sites"].copy()
+    elif "nodes" in data:
+        df_nodes = data["nodes"].copy()
+        df_zones = df_nodes[df_nodes["type"] == "zone"].copy()
+        df_sites = df_nodes[df_nodes["type"] == "site"].copy()
+        if df_sites.empty:
+            df_sites = df_zones.copy()
+            df_sites["site"] = df_sites["node"]
+    else:
+        raise KeyError("Le dictionnaire 'data' doit contenir ('zones' et 'sites') ou 'nodes'.")
+
+    if "cout_dt" not in df_sites.columns:
+        cout_defaut = float(params.get("cout_capteur_defaut_dt", 15000.0))
+        df_sites["cout_dt"] = cout_defaut
+
+    # Échantillonnage prioritaire (population * risque) pour rester sous la limite de 2000 vars/contraintes Gurobi
+    max_zones = int(params.get("max_zones", 450))
+    max_sites = int(params.get("max_sites", 450))
+
+    if len(df_zones) > max_zones:
+        score = df_zones["population"].astype(float) * df_zones["risque"].astype(float)
+        df_zones = df_zones.assign(_score=score).sort_values("_score", ascending=False).head(max_zones).drop(columns=["_score"])
+
+    if len(df_sites) > max_sites:
+        if "population" in df_sites.columns and "risque" in df_sites.columns:
+            score_s = df_sites["population"].astype(float) * df_sites["risque"].astype(float)
+            df_sites = df_sites.assign(_score=score_s).sort_values("_score", ascending=False).head(max_sites).drop(columns=["_score"])
+        else:
+            df_sites = df_sites.head(max_sites)
+
+    return df_zones, df_sites
+
+
 def solve(data: dict, upstream: dict, params: dict) -> dict:
-    """Résout le problème de placement de capteurs (Couverture maximale PLNE).
+    """Résout le problème de placement de capteurs (Couverture maximale PLNE)."""
+    params = params or {}
+    df_zones, df_sites = _prepare_zones_and_sites(data, params)
 
-    Args:
-        data: Contient 'zones' (DataFrame) et 'sites' (DataFrame),
-              et optionnellement 'couverture_matrice' (DataFrame).
-        upstream: Contient les sorties de M1, notamment upstream['budgets']['B_capteurs'].
-        params: Contient 'rayon_km', 'P_max' (optionnel), 'B_capteurs' (fallback),
-                'heure_detection_couverte_h', 'heure_detection_non_couverte_h'.
-    """
-    df_zones = data["zones"].copy()
-    df_sites = data["sites"].copy()
-
-    # 1. Récupération du budget 
+    # 1. Récupération du budget
     if upstream and "budgets" in upstream and "B_capteurs" in upstream["budgets"]:
         budget_max = float(upstream["budgets"]["B_capteurs"])
     else:
         budget_max = float(params.get("B_capteurs", 100000.0))
 
-    rayon_km = float(params.get("rayon_km", 3.0))
-    p_max = params.get("P_max", None)  # Optionnel : nombre max de capteurs
+    rayon_km = float(params.get("rayon_km", 6.5))
+    p_max = params.get("P_max", None)
     h_couverte = float(params.get("heure_detection_couverte_h", 0.5))
     h_non_couverte = float(params.get("heure_detection_non_couverte_h", 4.0))
 
@@ -50,47 +80,49 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     if "poids" in df_zones.columns:
         poids = dict(zip(df_zones["zone"], df_zones["poids"]))
     else:
-        poids = {
-            row["zone"]: float(row["population"]) * float(row["risque"])
-            for _, row in df_zones.iterrows()
-        }
+        poids = dict(
+            zip(
+                df_zones["zone"],
+                df_zones["population"].astype(float) * df_zones["risque"].astype(float),
+            )
+        )
 
-    couts = dict(zip(df_sites["site"], df_sites["cout_dt"]))
+    couts = dict(zip(df_sites["site"], df_sites["cout_dt"].astype(float)))
 
-    # 2. Construction des ensembles de couverture N_i = {j in J | dist(i, j) <= rayon_km}
+    # 2. Construction vectorisée des ensembles de couverture N_i = {j in J | dist(i, j) <= rayon_km}
     couverture_sites = {z: [] for z in zones}
     if "couverture_matrice" in data and data["couverture_matrice"] is not None:
         df_cov = data["couverture_matrice"]
         for _, row in df_cov.iterrows():
-            if int(row.get("couvre", 1)) == 1:
+            if int(row.get("couvre", 1)) == 1 and row["zone"] in couverture_sites:
                 couverture_sites[row["zone"]].append(row["site"])
-    else:
-        for _, z_row in df_zones.iterrows():
-            for _, s_row in df_sites.iterrows():
-                dist = _haversine_km(
-                    float(z_row["lat"]),
-                    float(z_row["lon"]),
-                    float(s_row["lat"]),
-                    float(s_row["lon"]),
-                )
-                if dist <= rayon_km:
-                    couverture_sites[z_row["zone"]].append(s_row["site"])
+    elif len(zones) > 0 and len(sites) > 0:
+        z_lat = np.radians(df_zones["lat"].astype(float).to_numpy())[:, None]
+        z_lon = np.radians(df_zones["lon"].astype(float).to_numpy())[:, None]
+        s_lat = np.radians(df_sites["lat"].astype(float).to_numpy())[None, :]
+        s_lon = np.radians(df_sites["lon"].astype(float).to_numpy())[None, :]
+
+        dlat = s_lat - z_lat
+        dlon = s_lon - z_lon
+        a = np.sin(dlat / 2.0) ** 2 + np.cos(z_lat) * np.cos(s_lat) * np.sin(dlon / 2.0) ** 2
+        dist_km = 2.0 * 6371.0 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0)))
+
+        z_idx, s_idx = np.where(dist_km <= rayon_km)
+        for zi, si in zip(z_idx, s_idx):
+            couverture_sites[zones[zi]].append(sites[si])
 
     # 3. Création du modèle PLNE sous Gurobi
     modele = gp.Model("M2_Placement_Capteurs")
     modele.Params.OutputFlag = 0
 
-    # Variables de décision binaires
-    x = modele.addVars(sites, vtype=GRB.BINARY, name="x")  # 1 si capteur installé sur site j
-    y = modele.addVars(zones, vtype=GRB.BINARY, name="y")  # 1 si zone i couverte
+    x = modele.addVars(sites, vtype=GRB.BINARY, name="x")
+    y = modele.addVars(zones, vtype=GRB.BINARY, name="y")
 
-    # Fonction objectif : Maximiser la couverture pondérée (population * risque)
     modele.setObjective(
         gp.quicksum(poids[i] * y[i] for i in zones),
         GRB.MAXIMIZE,
     )
 
-    # Contrainte 1 : Une zone i n'est couverte que si au moins un capteur est installé dans N_i
     for i in zones:
         if couverture_sites[i]:
             modele.addConstr(
@@ -100,13 +132,11 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         else:
             modele.addConstr(y[i] == 0, name=f"inaccessible_{i}")
 
-    # Contrainte 2 : Respect du budget alloué par M1
     modele.addConstr(
         gp.quicksum(couts[j] * x[j] for j in sites) <= budget_max,
         name="budget_capteurs",
     )
 
-    # Contrainte 3 (optionnelle) : Nombre maximal P de capteurs (version classique du cours)
     if p_max is not None:
         modele.addConstr(
             gp.quicksum(x[j] for j in sites) <= int(p_max),
@@ -139,7 +169,6 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         "couverture": df_couverture_out,
     }
 
-    # Vérification stricte du contrat d'interface avant le retour
     check_outputs("m2", outputs)
 
     budget_utilise = sum(float(couts[j]) for j in sites_choisis)
@@ -154,7 +183,6 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     else:
         taux_couverture_pop = taux_couverture_zones
 
-    # Table détaillée pour l'affichage Streamlit / export
     df_details_sites = df_sites[df_sites["site"].isin(sites_choisis)].copy()
 
     return {
