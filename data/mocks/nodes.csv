@@ -1,15 +1,15 @@
-node,nom,type,zone,site,lat,lon,population,risque
-N01,Centre-Ville / Habib Bourguiba,zone,Z01,,36.8002,10.1800,45000,9
-N02,La Goulette / Port,zone,Z02,,36.8181,10.3050,38000,10
-N03,Ariana Centre,zone,Z03,,36.8625,10.1956,52000,7
-N04,Ben Arous / Zone Industrielle,zone,Z04,,36.7531,10.2189,41000,8
-N05,Le Bardo,zone,Z05,,36.8092,10.1406,35000,6
-N06,La Marsa,zone,Z06,,36.8782,10.3247,30000,7
-N07,Ezzahra / Cotiere Sud,zone,Z07,,36.7439,10.3083,28000,9
-N08,Manouba,zone,Z08,,36.8081,10.0972,33000,6
-N09,Station Lac 1,site,Z01,S01,36.8350,10.2350,0,0
-N10,Station Port Rades,site,Z02,S02,36.7950,10.2750,0,0
-N11,Station Bab Saadoun,site,Z05,S03,36.8050,10.1550,0,0
-N12,Station Megrine,site,Z04,S04,36.7680,10.2350,0,0
-N13,Station Charguia,site,Z03,S05,36.8450,10.2050,0,0
-N14,Station Kram,site,Z06,S06,36.8330,10.3150,0,0
+node,nom,type,zone,site,lat,lon,population,risque,demande_vivres_t,capacite_base,cout_fixe_base,capacite_borne_kw,cout_fixe_borne,duree_intervention_h
+N01,Centre-Ville / Habib Bourguiba,zone,Z01,,36.8002,10.1800,45000,9,12.5,0,0,0,0,4.0
+N02,La Goulette / Port,zone,Z02,,36.8181,10.3050,38000,10,11.0,0,0,0,0,5.0
+N03,Ariana Centre,zone,Z03,,36.8625,10.1956,52000,7,14.0,0,0,0,0,3.5
+N04,Ben Arous / Zone Industrielle,zone,Z04,,36.7531,10.2189,41000,8,10.5,0,0,0,0,4.5
+N05,Le Bardo,zone,Z05,,36.8092,10.1406,35000,6,8.0,0,0,0,0,2.5
+N06,La Marsa,zone,Z06,,36.8782,10.3247,30000,7,7.5,0,0,0,0,3.0
+N07,Ezzahra / Cotiere Sud,zone,Z07,,36.7439,10.3083,28000,9,9.0,0,0,0,0,4.5
+N08,Manouba,zone,Z08,,36.8081,10.0972,33000,6,8.5,0,0,0,0,3.0
+N09,Station Lac 1,site,Z01,S01,36.8350,10.2350,0,0,0,120000,80000,150,35000,0
+N10,Station Port Rades,site,Z02,S02,36.7950,10.2750,0,0,0,110000,75000,120,30000,0
+N11,Station Bab Saadoun,site,Z05,S03,36.8050,10.1550,0,0,0,130000,85000,180,40000,0
+N12,Station Megrine,site,Z04,S04,36.7680,10.2350,0,0,0,95000,65000,100,28000,0
+N13,Station Charguia,site,Z03,S05,36.8450,10.2050,0,0,0,115000,78000,150,34000,0
+N14,Station Kram,site,Z06,S06,36.8330,10.3150,0,0,0,90000,60000,100,26000,0
