@@ -321,3 +321,47 @@ $$\max Z = \sum_{i \in I} (P_i \cdot R_i) \, y_i$$
 
 ```bash
 python -m pytest tests/test_m2_model.py -v
+```
+
+
+# Module M3 — Bases de secours (PLNE) + réseau radio (Kruskal)
+
+**Auteur :** Kallel · **Détail complet (modèle, trace de Kruskal, scénarios, analyse) :** [`report/m3_bases.md`](report/m3_bases.md)
+
+- **Partie A (PLNE, couverture par ensembles)** — `modules/m3_bases/model.py` : ouvrir les bases de coût minimal pour atteindre chaque zone en moins de `T_max` (temps de M8), au moins 2 bases pour les zones à risque élevé ou non couvertes par M2, affectation zone → base, capacité, budget `B_bases` (M1), sites interdits / isolés exclus. Analyse CH3 incluse : relaxation linéaire, arrondi, nœuds de Branch and Bound, gap.
+- **Partie B (graphe)** — `modules/m3_bases/kruskal.py` : arbre couvrant minimal sur bases ouvertes + centre de commandement, Kruskal codé à la main avec union-find (vérifié contre `networkx.minimum_spanning_tree`).
+
+## Interface
+
+```python
+solve(data={"nodes": nodes_df}, upstream=upstream, params=params)
+```
+
+- `data["nodes"]` : `data/mocks/nodes.csv` (zones et sites candidats).
+- `upstream` (à plat ou rangé par module, ex. `upstream["m8"]["temps"]`) :
+  `temps` (M8, obligatoire), `isolees` (M8), `couverture` (M2), `budgets` (M1).
+- `params` : voir `PARAMS_DEFAUT` dans `model.py` et `data/mocks/m3_params.json`
+  (`T_max_min`, `sites_interdits` pour S5, `centre_node`, `cout_radio_km`, `cout_relais_dt`…).
+- Sorties (`outputs`, vérifiées par `check_outputs("m3", …)`) : `bases`, `affectation`, `liaisons_radio`.
+  Le centre de commandement apparaît dans `liaisons_radio` sous l'identifiant `CC`.
+
+## Mocks ajoutés
+
+| Fichier | Contenu |
+|---|---|
+| `data/mocks/m8_temps.csv` | Matrice des temps **provisoire** (networkx sur `roads.csv`, arcs `inondee = 1` retirés), en attendant M8. |
+| `data/mocks/m8_isolees.csv` | Zones isolées provisoires (aucune). |
+| `data/mocks/m2_couverture.csv` | Sortie réelle de M2 sur ses mocks (Z06 non couverte). |
+| `data/mocks/m3_params.json` | Paramètres M3. |
+| `data/mocks/m3_bases.csv`, `m3_affectation.csv`, `m3_liaisons_radio.csv` | Sorties M3 pour M4, M5, M7 et les cartes. |
+
+## Résultat S0 (mocks)
+
+4 bases (S02, S03, S05, S06) pour 298 000 DT sur 300 000 ; temps moyen 8,1 min, max 14 min ; réseau radio de 4 liaisons pour 33 108 DT.
+
+## Tests et page
+
+```bash
+python -m pytest tests/test_m3_model.py tests/test_mock_m3.py -v
+streamlit run app/Home.py   # puis la page « Bases »
+```

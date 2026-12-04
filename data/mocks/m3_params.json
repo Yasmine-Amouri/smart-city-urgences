@@ -1,0 +1,16 @@
+{
+  "T_max_min": 15.0,
+  "epsilon": 1.0,
+  "seuil_risque_eleve": 9,
+  "B_bases": 300000.0,
+  "penalite_redondance": 1000000.0,
+  "facteur_capacite": 0.001,
+  "sites_interdits": [],
+  "centre_id": "CC",
+  "centre_node": "N01",
+  "cout_radio_km": 1300.0,
+  "cout_relais_dt": 5000.0,
+  "zones_inondees": null,
+  "rayon_inondation_km": 1.5,
+  "time_limit_s": 60
+}
