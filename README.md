@@ -298,7 +298,7 @@ from core.loader import load_directory, LISTE_GOUVERNORATS
 # Chargement filtré sur un gouvernorat (24 gouvernorats + "Grand Tunis")
 data = load_directory("data/base", gouvernorat="Tunis")
 
-
+```
 # Module M3 — Bases de secours (PLNE) + réseau radio (Kruskal)
 
 **Auteur :** Kallel · **Détail complet (modèle, trace de Kruskal, scénarios, analyse) :** [`report/m3_bases.md`](report/m3_bases.md)
