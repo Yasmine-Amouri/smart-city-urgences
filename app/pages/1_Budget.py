@@ -1,0 +1,140 @@
+import json
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+import plotly.express as px
+
+from modules.m1_budget.model import solve
+
+
+# Retrouve la racine du projet à partir de l'emplacement de cette page.
+ROOT = Path(__file__).resolve().parents[2]
+MOCKS = ROOT / "data" / "mocks"
+
+st.set_page_config(page_title="M1 — Budget", layout="wide")
+
+st.title("M1 — Allocation du budget de préparation")
+st.write(
+    "Cette page présente les projets et les paramètres utilisés par le modèle M1."
+)
+
+# Charge les données d'entrée du modèle.
+projets = pd.read_csv(MOCKS / "m1_projets.csv")
+
+with open(MOCKS / "m1_budget.json", encoding="utf-8") as fichier:
+    parametres = json.load(fichier)
+
+# Affiche quelques informations sur les données.
+st.subheader("Paramètres du budget")
+budget_total = st.slider(
+    "Budget total disponible (DT)",
+    min_value=800_000,
+    max_value=parametres["B_total"],
+    value=parametres["B_total"],
+    step=50_000,
+    format="%d DT",
+    help="800 000 DT correspond au budget réduit de 20 % prévu dans S3.",
+)
+
+st.subheader("Projets candidats")
+st.dataframe(projets, use_container_width=True)
+
+st.subheader("Enveloppes par catégorie")
+enveloppes = pd.DataFrame(
+    {
+        "Catégorie": list(parametres["minimums_categorie"]),
+        "Minimum (DT)": list(parametres["minimums_categorie"].values()),
+        "Maximum (DT)": list(parametres["maximums_categorie"].values()),
+    }
+)
+st.dataframe(enveloppes, hide_index=True, use_container_width=True)
+
+st.caption(
+    "Les projets, coûts et scores de réduction du risque affichés sont des données mock."
+)
+
+st.divider()
+st.subheader("Résoudre l’allocation")
+
+if st.button("Lancer le modèle M1", type="primary"):
+    try:
+        parametres_resolution = {**parametres, "B_total": budget_total}
+        with st.spinner("Gurobi cherche la meilleure allocation..."):
+            resultat = solve(
+                data={"projets": projets},
+                upstream={},
+                params=parametres_resolution,
+            )
+
+        st.success("Une solution optimale a été trouvée.")
+
+        kpis = resultat["kpis"]
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Score de réduction du risque", f"{kpis['reduction_risque_totale']:.2f}")
+        col2.metric("Budget utilisé", f"{kpis['budget_utilise_dt']:,.0f} DT")
+        col3.metric("Budget restant", f"{kpis['budget_restant_dt']:,.0f} DT")
+
+        st.subheader("Budgets transmis aux autres modules")
+        budgets = resultat["outputs"]["budgets"]
+        tableau_budgets = pd.DataFrame(
+            [
+                {
+                    "Catégorie": categorie.removeprefix("B_"),
+                    "Budget (DT)": montant,
+                }
+                for categorie, montant in budgets.items()
+            ]
+        )
+        st.dataframe(tableau_budgets, hide_index=True, use_container_width=True)
+
+        st.subheader("Allocation par projet")
+        st.dataframe(
+            resultat["outputs"]["allocation"],
+            hide_index=True,
+            use_container_width=True,
+        )
+
+        allocation = resultat["outputs"]["allocation"]
+
+        st.subheader("Montant alloué par projet")
+        graphique_projets = px.bar(
+            allocation,
+            x="projet",
+            y="montant_dt",
+            color="categorie",
+            hover_data=["fraction", "zone"],
+            labels={
+                "projet": "Projet",
+                "montant_dt": "Montant alloué (DT)",
+                "categorie": "Catégorie",
+                "fraction": "Fraction financée",
+                "zone": "Zone",
+            },
+        )
+
+        graphique_projets.update_layout(yaxis_tickformat=",.0f")
+        st.plotly_chart(graphique_projets, use_container_width=True)
+
+        st.subheader("Répartition par catégorie et par zone")
+        graphique_categories = px.bar(
+            allocation,
+            x="categorie",
+            y="montant_dt",
+            color="zone",
+            barmode="stack",
+            hover_data=["projet", "fraction"],
+            labels={
+                "categorie": "Catégorie",
+                "montant_dt": "Montant alloué (DT)",
+                "zone": "Zone",
+                "projet": "Projet",
+                "fraction": "Fraction financée",
+            },
+        )
+        graphique_categories.update_layout(yaxis_tickformat=",.0f")
+        st.plotly_chart(graphique_categories, use_container_width=True)
+
+    except Exception as erreur:
+        st.error(f"Le solveur M1 n'a pas pu produire de solution : {erreur}")
