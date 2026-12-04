@@ -63,3 +63,36 @@ def test_m1_resout_et_respecte_les_contraintes():
         assert resultats["outputs"]["budgets"][f"B_{categorie}"] == pytest.approx(
             montant
         )
+
+
+def test_m1_reste_faisable_avec_un_budget_reduit():
+    import json
+
+    import pandas as pd
+
+    projets = pd.read_csv(MOCKS / "m1_projets.csv")
+    with open(MOCKS / "m1_budget.json", encoding="utf-8") as f:
+        parametres = json.load(f)
+    parametres["B_total"] = 800_000
+
+    resultats = solve(
+        data={"projets": projets},
+        upstream={},
+        params=parametres,
+    )
+
+    assert resultats["status"] == "optimal"
+    allocation = resultats["outputs"]["allocation"]
+    assert allocation["montant_dt"].sum() <= 800_000 + 1e-6
+
+    montants_categories = allocation.groupby("categorie")["montant_dt"].sum()
+    for categorie, minimum in parametres["minimums_categorie"].items():
+        assert montants_categories[categorie] >= minimum - 1e-6
+    for categorie, maximum in parametres["maximums_categorie"].items():
+        assert montants_categories[categorie] <= maximum + 1e-6
+
+    for zone in parametres["zones_risque_eleve"]:
+        montant_zone = allocation.loc[
+            allocation["zone"] == zone, "montant_dt"
+        ].sum()
+        assert montant_zone >= parametres["plancher_zone_dt"] - 1e-6
