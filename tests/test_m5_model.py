@@ -87,6 +87,17 @@ def test_m5_refuse_une_charge_superieure_a_la_capacite(entrees):
         solve(data, upstream, {**params, "capacite_t": 28.0})
 
 
+def test_m5_conserve_des_distances_differentes_a_l_aller_et_au_retour(entrees):
+    data, upstream, params = entrees
+    distances = data["distances"]
+    retour = distances["origine"].eq("N01") & distances["destination"].eq("N10")
+    distances.loc[retour, "distance_km"] = 23.0
+
+    resultat = solve(data, upstream, {**params, "points": ["N01"]})
+
+    assert resultat["objective"] == pytest.approx(19.7 + 23.0)
+
+
 def test_m5_signale_une_livraison_sans_route_de_retour(entrees):
     data, upstream, params = entrees
     data["distances"] = data["distances"].loc[lambda table: table["origine"] != "N08"]
