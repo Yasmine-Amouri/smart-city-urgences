@@ -239,94 +239,64 @@ soit `B_total / 1.25 = 0.8 * B_total`. Pour le mock de 1 000 000 DT, cela donne
    du simplexe à la main, puis comparaison avec Gurobi et Excel.
 # Module M2 — Placement Optimal des Capteurs d'Inondation (PLNE)
 
-**Auteur :** Arij  
 **Méthode RO :** Programmation Linéaire en Nombres Entiers (PLNE — Problème de couverture maximale / *Maximal Covering Location Problem*)  
 **Solveur :** Gurobi (`gurobipy`)
 
 ---
 
-## 1. Objectif du module
+## 1. Objectif et Périmètre du Module
 
-Le module **M2** détermine l'implantation optimale d'un réseau de capteurs hydrométéorologiques sur un ensemble de sites candidats du Grand Tunis afin de maximiser la couverture pondérée (population $\times$ niveau de risque d'inondation) sous contrainte budgétaire (budget alloué en amont par le module **M1**).
+Le module **M2** détermine l'implantation optimale d'un réseau de capteurs hydrométéorologiques sur un ensemble de sites candidats à l'échelle d'un **gouvernorat tunisien** (ou de l'agglomération du *Grand Tunis*). L'objectif est de maximiser la couverture pondérée (population $\times$ niveau de risque d'inondation) tout en respectant strictement l'enveloppe budgétaire allouée en amont par le module **M1**.
+
+Afin de garantir des temps de résolution quasi instantanés et une cartographie lisible, le pipeline s'appuie sur le chargeur régional (`core/loader.py`), qui extrait automatiquement pour tout gouvernorat sélectionné :
+- Les **40 zones locales prioritaires** (classées selon $P_i \times R_i$, en excluant les agrégats administratifs pour éviter tout double comptage) ;
+- Les **8 sites candidats** les plus proches du centre du gouvernorat.
 
 ---
 
 ## 2. Formulation Mathématique (PLNE)
 
 ### Ensembles et paramètres
-* $I$ : ensemble des zones urbaines à surveiller (`Z01`, `Z02`, ...).
-* $J$ : ensemble des sites candidats pour l'installation de capteurs (`S01`, `S02`, ...).
-* $P_i$ : population de la zone $i \in I$.
-* $R_i$ : indice de risque d'inondation de la zone $i \in I$ (échelle de $1$ à $10$).
-* $w_i = P_i \times R_i$ : poids de priorité de la zone $i \in I$.
-* $c_j$ : coût d'installation d'un capteur sur le site $j \in J$ (en DT).
-* $B_{\text{capteurs}}$ : budget maximal disponible (transmis par M1 ou via `params`).
-* $P_{\max}$ : nombre maximal de capteurs installables (optionnel).
-* $d_{ij}$ : distance géographique (en km) entre le site $j$ et la zone $i$, calculée via la formule de **Haversine** :
+- $I$ : ensemble des zones urbaines locales à surveiller ($\vert{}I\vert{} \le 40$).
+- $J$ : ensemble des sites candidats pour l'installation de capteurs ($\vert{}J\vert{} = 8$).
+- $P_i$ : population de la zone $i \in I$.
+- $R_i$ : indice de risque d'inondation de la zone $i \in I$ (échelle de $1$ à $10$).
+- $w_i = P_i \times R_i$ : poids de priorité de la zone $i \in I$.
+- $c_j$ : coût d'installation d'un capteur sur le site $j \in J$ (en DT).
+- $B_{\text{capteurs}}$ : budget maximal disponible (transmis par M1 ou défini dans `params`).
+- $P_{\max}$ : plafond optionnel du nombre de capteurs installables.
+- $d_{ij}$ : distance géodésique (en km) entre le site $j$ et la zone $i$, calculée via la formule de **Haversine** :
   $$d_{ij} = 2 R_{\text{Terre}} \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right) + \cos(\phi_j)\cos(\phi_i)\sin^2\left(\frac{\Delta\lambda}{2}\right)}\right)$$
-* $a_{ij} \in \{0, 1\}$ : paramètre binaire de couverture ($a_{ij} = 1$ si $d_{ij} \le R_{\text{rayon}}$, $0$ sinon).
+- $a_{ij} \in \{0, 1\}$ : matrice binaire d'accessibilité ($a_{ij} = 1$ si $d_{ij} \le R_{\text{rayon}}$, $0$ sinon).
 
 ### Variables de décision
-* $x_j \in \{0, 1\}$ : vaut $1$ si un capteur est installé sur le site $j \in J$, $0$ sinon.
-* $y_i \in \{0, 1\}$ : vaut $1$ si la zone $i \in I$ est couverte par au moins un capteur installé, $0$ sinon.
+- $x_j \in \{0, 1\}$ : vaut $1$ si un capteur est installé sur le site $j \in J$, et $0$ sinon.
+- $y_i \in \{0, 1\}$ : vaut $1$ si la zone $i \in I$ est couverte par au moins un capteur actif, et $0$ sinon.
 
 ### Fonction objectif
 Maximiser la population pondérée par le risque d'inondation effectivement couverte :
 $$\max Z = \sum_{i \in I} (P_i \cdot R_i) \, y_i$$
 
 ### Contraintes
-1. **Liaison couverture–installation :** une zone $i$ ne peut être déclarée couverte que si au moins un site $j$ capable de la couvrir est activé :
+1. **Liaison couverture–installation :** une zone $i$ ne peut être considérée comme couverte que si au moins un site $j$ situé dans son rayon de portée est activé :
    $$\sum_{j \in J} a_{ij} \, x_j \ge y_i \quad \forall i \in I$$
-2. **Contrainte budgétaire :** le coût total d'installation ne dépasse pas le budget alloué :
+2. **Contrainte budgétaire :** le coût cumulé des installations ne doit pas excéder le budget alloué :
    $$\sum_{j \in J} c_j \, x_j \le B_{\text{capteurs}}$$
 3. **Nombre maximal de capteurs (optionnel) :**
    $$\sum_{j \in J} x_j \le P_{\max}$$
-4. **Intégrité :**
+4. **Domaine des variables :**
    $$x_j \in \{0, 1\} \; \forall j \in J, \quad y_i \in \{0, 1\} \; \forall i \in I$$
 
 ---
 
-## 3. Interface et Contrats de Données (`core/contracts.py`)
+## 3. Architecture des Données & Contrats (`core/loader.py` & `core/contracts.py`)
 
-### Entrées (`solve(data, upstream, params)`)
-* **`data["zones"]`** (`DataFrame`) : colonnes `zone`, `lat`, `lon`, `population`, `risque`.
-* **`data["sites"]`** (`DataFrame`) : colonnes `site`, `lat`, `lon`, `cout_dt`.
-* **`upstream["budgets"]["B_capteurs"]`** (`float`, optionnel) : enveloppe budgétaire transmise par le module **M1**.
-* **`params`** (`dict`) :
-  * `rayon_km` : rayon de détection d'un capteur en km (défaut : `3.0`).
-  * `B_capteurs` : budget de repli si M1 n'est pas exécuté (défaut : `100000.0`).
-  * `P_max` : plafond optionnel du nombre de capteurs.
-  * `heure_detection_couverte_h` : délai de détection pour une zone couverte (défaut : `0.5` h).
-  * `heure_detection_non_couverte_h` : délai de détection sans capteur (défaut : `4.0` h).
+### Chargement régional (`core/loader.py`)
+```python
+from core.loader import load_directory, LISTE_GOUVERNORATS
 
-### Sorties (`outputs` et `kpis`)
-* **`outputs["capteurs"]`** (`DataFrame`) : liste des sites sélectionnés (`site`).
-* **`outputs["couverture"]`** (`DataFrame`) : état par zone (`zone`, `couverte`, `heure_detection_h`) transmis aux modules aval (**M4**, **M8**).
-* **`kpis`** (`dict`) :
-  * `nb_capteurs_installes`
-  * `nb_zones_couvertes`
-  * `taux_couverture_zones_pct`
-  * `taux_couverture_pop_pct`
-  * `budget_utilise_dt`
-  * `budget_restant_dt`
-
----
-
-## 4. Résultats sur le jeu de test (Grand Tunis)
-
-| Scénario | Budget ($B_{\text{capteurs}}$) | Rayon | Capteurs installés | Zones couvertes | Couverture population | Coût utilisé |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Nominal (M1 $\rightarrow$ M2)** | $100\,000\text{ DT}$ | $6.5\text{ km}$ | $4$ (`S02, S03, S04, S05`) | $7 / 8$ ($87.5\%$) | $90.07\%$ | $96\,000\text{ DT}$ |
-| **Budget restreint** | $45\,000\text{ DT}$ | $6.5\text{ km}$ | $2$ (`S03, S05`) | $4 / 8$ ($50.0\%$) | $54.64\%$ | $44\,000\text{ DT}$ |
-
----
-
-## 5. Exécution des tests
-
-```bash
-python -m pytest tests/test_m2_model.py -v
-```
-
+# Chargement filtré sur un gouvernorat (24 gouvernorats + "Grand Tunis")
+data = load_directory("data/base", gouvernorat="Tunis")
 
 # Module M3 — Bases de secours (PLNE) + réseau radio (Kruskal)
 
