@@ -18,6 +18,7 @@ l'équipe.
 |---|---|
 | `modules/m1_budget/model.py` | Formule et résout le programme linéaire avec Gurobi. |
 | `modules/m1_budget/__init__.py` | Fichier d'initialisation du paquet M1 ; il est actuellement vide. |
+| `app/pages/1_Budget.py` | Page Streamlit : paramètres, curseur de budget, lancement du solveur, tableaux et graphiques. |
 | `core/contracts.py` | Définit et vérifie le format des sorties M1 attendues par les autres modules. |
 | `data/mocks/m1_projets.csv` | Entrée : projets, catégorie, zone, coût total et score de réduction du risque. |
 | `data/mocks/m1_budget.json` | Entrée : budget total, bornes budgétaires par catégorie et planchers par zone. |
@@ -106,9 +107,12 @@ B_c_min <= somme des (w_j * x_j) pour les projets j de catégorie c <= B_c_max
 ```
 
 Le montant de catégorie est donc la somme des montants des projets qui lui appartiennent.
-Dans le JSON mock actuel, les minimums et maximums d'une catégorie sont égaux ; cela
-force son enveloppe au montant indiqué. Ce choix simplifie le mock, mais limite la
-capacité du solveur à arbitrer entre catégories.
+Dans le JSON mock actuel, le maximum de chaque catégorie est son enveloppe de référence
+et son minimum vaut la moitié de cette enveloppe. Les minima totalisent 500 000 DT ; les
+maxima totalisent 1 000 000 DT. Cette hypothèse provisoire permet de réduire le budget
+total à 800 000 DT sans rendre les contraintes incompatibles et laisse le solveur choisir
+quelles catégories réduire davantage. Les pourcentages doivent être validés avec l'équipe
+et remplacés par des données métier quand elles seront disponibles.
 
 Plancher pour chaque zone déclarée à risque élevé :
 
@@ -184,8 +188,9 @@ python -m pytest tests/test_m1_model.py
 `test_m1_model.py` charge les données d'entrée et appelle `solve()`. Il vérifie le statut
 optimal, la structure des sorties, `0 <= x_j <= 1`, le budget total, les bornes de
 chaque catégorie, les planchers de zones et la correspondance entre les allocations et
-les quatre budgets transmis aux autres modules. Il vérifie la cohérence du résultat pour
-le mock, pas la validité réelle des hypothèses ni des scores inventés.
+les quatre budgets transmis aux autres modules. Un deuxième cas passe le budget à
+800 000 DT et vérifie que le modèle reste faisable. Il vérifie la cohérence du résultat
+pour les mocks, pas la validité réelle des hypothèses ni des scores inventés.
 
 Le test des mocks de sortie est :
 
@@ -196,6 +201,10 @@ python -m pytest tests/test_mock_m1.py
 `test_mock_m1.py` contrôle le contrat des fichiers `m1_budgets.json` et
 `m1_allocation.csv`, vérifie que chaque enveloppe est égale au total de sa catégorie et
 que les fractions restent entre 0 et 1. Il vérifie le mock de sortie sans lancer Gurobi.
+
+La page `app/pages/1_Budget.py` offre un curseur de 800 000 à 1 000 000 DT, lance le
+solveur au clic, puis affiche les KPI, les budgets transmis et l'allocation. Elle montre
+également les montants par projet et un graphique empilé par catégorie et par zone.
 
 ## Scénarios S0 et S3
 
@@ -208,15 +217,10 @@ de la ville face à cette inondation.
   encore de moteur qui applique les scénarios.
 - **S3 — Budget réduit de 20 % :** le PDF décrit le budget réduit par division par 1,25,
 soit `B_total / 1.25 = 0.8 * B_total`. Pour le mock de 1 000 000 DT, cela donne
-  800 000 DT. S3 n'est pas encore implémenté ; `data/scenarios/S3.json` est également
-  vide, et `model.py` ne fait pas cette division.
-
-**Point de faisabilité à traiter avant S3 :** les minimums par catégorie du mock totalisent
-1 000 000 DT. Si on réduit seulement `B_total` à 800 000 DT, tout en gardant ces
-minimums, les contraintes sont incompatibles. Il faudra définir comment les bornes par
-catégorie évoluent dans S3 (par exemple les recalculer ou les rendre ajustables), puis
-tester le scénario. Ce choix métier doit être validé avec l'équipe ; il ne faut pas
-présenter une adaptation arbitraire comme une règle du PDF.
+  800 000 DT. La page permet maintenant de sélectionner ce montant et le test confirme
+  que le modèle reste faisable avec les bornes actuelles. Cependant, `S3.json` est encore
+  vide et le moteur de scénarios ne transmet pas encore automatiquement cette valeur :
+  le scénario S3 complet reste à raccorder.
 
 ## Points à valider avant les données finales
 
@@ -231,8 +235,8 @@ présenter une adaptation arbitraire comme une règle du PDF.
 4. Valider les bornes minimales et maximales des catégories, notamment pour rendre
    l'analyse S3 faisable.
 5. Confirmer la structure définitive de `ModuleResult` et raccorder M1 au pipeline.
-6. Ajouter ensuite la page Streamlit M1 et la démonstration à deux variables destinée
-   au rapport.
+6. Ajouter la démonstration à deux variables destinée au rapport : graphique, tableau
+   du simplexe à la main, puis comparaison avec Gurobi et Excel.
 # Module M2 — Placement Optimal des Capteurs d'Inondation (PLNE)
 
 **Auteur :** Arij  
