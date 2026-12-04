@@ -1,0 +1,7 @@
+site,nom,lat,lon,cout_dt
+S01,Station Lac 1,36.8350,10.2350,25000
+S02,Station Port Rades,36.7950,10.2750,30000
+S03,Station Bab Saadoun,36.8050,10.1550,20000
+S04,Station Megrine,36.7680,10.2350,22000
+S05,Station Charguia,36.8450,10.2050,24000
+S06,Station Kram,36.8330,10.3150,28000

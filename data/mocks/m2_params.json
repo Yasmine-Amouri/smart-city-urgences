@@ -1,0 +1,6 @@
+{
+  "B_capteurs": 100000.0,
+  "rayon_km": 6.5,
+  "heure_detection_couverte_h": 0.5,
+  "heure_detection_non_couverte_h": 4.0
+}
