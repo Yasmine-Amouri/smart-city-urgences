@@ -10,9 +10,12 @@ import pytest
 
 from core.contracts import check_outputs
 from modules.m3_bases.kruskal import kruskal
+from core.loader import load_directory
 from modules.m3_bases.model import solve
+from modules.m3_bases.temps import temps_provisoires
 
 MOCKS = Path(__file__).resolve().parents[1] / "data" / "mocks"
+BASE = Path(__file__).resolve().parents[1] / "data" / "base"
 
 
 @pytest.fixture(scope="module")
@@ -110,15 +113,90 @@ def test_m3_zone_isolee(entrees):
     check_outputs("m3", res["outputs"])
 
 
-def test_m3_budget_insuffisant_message_clair(entrees):
-    with pytest.raises(RuntimeError, match="B_bases"):
-        _resoudre(entrees, upstream={"budgets": {"B_bases": 100000.0}})
+def test_m3_budget_insuffisant_reste_realisable(entrees):
+    """Budget trop faible : le modèle ne bloque pas la chaîne, il signale les zones
+    non desservies et chaque zone garde une base de rattachement pour M4 / M5."""
+    res = _resoudre(entrees, upstream={"budgets": {"B_bases": 100000.0}})
+    assert res["kpis"]["cout_bases_dt"] <= 100000.0
+    assert res["kpis"]["zones_non_desservies"] >= 1
+    affect = res["outputs"]["affectation"]
+    assert len(affect) == 8 and affect["base"].isin(res["outputs"]["bases"]["base"]).all()
+    check_outputs("m3", res["outputs"])
 
 
 def test_m3_sans_temps_m8(entrees):
     nodes, _, params = entrees
     with pytest.raises(ValueError, match="M8"):
         solve({"nodes": nodes}, {}, params)
+
+
+def test_m3_temps_provisoires_sans_m8(entrees):
+    """Sans M8, M3 calcule les temps sur data["roads"] : en coupant les routes
+    inondées, on retrouve exactement le mock m8_temps (networkx)."""
+    nodes, up, params = entrees
+    roads = pd.read_csv(MOCKS / "roads.csv")
+    sans_m8 = {k: v for k, v in up.items() if k != "temps"}
+    res = solve({"nodes": nodes, "roads": roads}, sans_m8, {**params, "routes_coupees": True})
+    avec_m8 = _resoudre(entrees)
+    assert res["kpis"]["source_temps"].startswith("provisoire")
+    pd.testing.assert_frame_equal(res["outputs"]["affectation"], avec_m8["outputs"]["affectation"])
+
+
+def test_temps_provisoires_inondation():
+    """Crue moyenne : arc inondé ralenti ; crue centennale : arc supprimé."""
+    nodes = pd.read_csv(MOCKS / "nodes.csv")
+    roads = pd.DataFrame({"origine": ["N01", "N01", "N11"], "destination": ["N09", "N11", "N09"],
+                          "temps_min": [10.0, 4.0, 3.0], "inondee": [0, 1, 0],
+                          "bidirectionnel": [1, 1, 1]})
+    sous = nodes[nodes["node"].isin(["N01", "N09", "N11"])]
+    lent = temps_provisoires(sous, roads, facteur_inondation=2.0).set_index(["origine", "destination"])
+    coupe = temps_provisoires(sous, roads, routes_coupees=True).set_index(["origine", "destination"])
+    assert lent.at[("N11", "N01"), "temps_min"] == 8.0         # 4 min × 2
+    assert coupe.at[("N11", "N01"), "temps_min"] == 13.0       # détour N11 > N09 > N01
+    assert lent.at[("N09", "N01"), "temps_min"] == 10.0
+
+
+def test_m3_centre_par_defaut_zone_la_plus_peuplee(entrees):
+    res = _resoudre(entrees, centre_node=None)
+    assert res["kpis"]["centre_node"] == "N03"  # Ariana, 52 000 habitants
+
+
+# --------------------------------------------------------------------------- #
+# Données réelles (data/base, filtrées par gouvernorat avec core.loader)
+# --------------------------------------------------------------------------- #
+@pytest.fixture(scope="module")
+def grand_tunis():
+    nodes = load_directory(BASE, gouvernorat="Grand Tunis")["nodes"]
+    roads = pd.read_csv(BASE / "roads.csv")  # réseau complet : pas de morcellement
+    res = solve({"nodes": nodes, "roads": roads}, {"budgets": {"B_bases": 300000.0}},
+                {"T_max_min": 30.0})
+    return nodes, res
+
+
+def test_m3_donnees_reelles_grand_tunis(grand_tunis):
+    nodes, res = grand_tunis
+    assert res["status"] == "optimal"
+    check_outputs("m3", res["outputs"])
+    k = res["kpis"]
+    # Reste sous la licence Gurobi restreinte (2 000 variables / contraintes)
+    assert k["nb_variables"] < 2000 and k["nb_contraintes"] < 2000
+    assert k["cout_bases_dt"] <= 300000.0
+    zones = set(nodes.loc[nodes["type"] == "zone", "zone"])
+    assert set(res["outputs"]["affectation"]["zone"]) == zones
+    assert k["zones_non_desservies"] == 0
+
+
+def test_m3_vivres_capacite_et_partage(grand_tunis):
+    """Chaque base respecte sa capacité ; livré + pénurie = demande ; une zone
+    plus grosse qu'une base (Tunis, 174,8 t) est ravitaillée par plusieurs bases."""
+    nodes, res = grand_tunis
+    sites = res["tables"]["sites"]
+    assert (sites["charge_t"] <= sites["capacite_t"] + 1e-6).all()
+    aff = res["tables"]["affectation"]
+    actives = aff[aff["mode_acces"].isin(["route"]) | aff["mode_acces"].str.startswith("hors")]
+    assert ((actives["livre_t"] + actives["penurie_t"] - actives["vivres_t"]).abs() < 1e-3).all()
+    tunis = nodes.loc[nodes["node"] == "N0001", "zone"].iloc[0]
+    assert res["tables"]["approvisionnement"].query("zone == @tunis")["base"].nunique() >= 2
 
 
 def test_m3_upstream_range_par_module(entrees):
