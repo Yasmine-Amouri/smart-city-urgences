@@ -1,15 +1,18 @@
 import json
+import sys
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 import plotly.express as px
 
-from modules.m1_budget.model import solve
-
-
 # Retrouve la racine du projet à partir de l'emplacement de cette page.
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from modules.m1_budget.model import solve  # noqa: E402
+
 MOCKS = ROOT / "data" / "mocks"
 
 st.set_page_config(page_title="M1 — Budget", layout="wide")
