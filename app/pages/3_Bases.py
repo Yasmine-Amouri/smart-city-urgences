@@ -9,7 +9,6 @@ import json
 import sys
 from pathlib import Path
 
-import folium
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -20,11 +19,11 @@ if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
 from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
+from core.maps import create_map  # noqa: E402
 from modules.m2_capteurs.model import solve as solve_m2  # noqa: E402
 from modules.m3_bases.model import PARAMS_DEFAUT, solve  # noqa: E402
 
 MOCKS = RACINE / "data" / "mocks"
-# Pas de rouge : il est réservé aux zones sans route ou non desservies.
 COULEURS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#9467bd", "#8c564b", "#e377c2",
             "#17becf", "#bcbd22", "#7f7f7f"]
 
@@ -152,6 +151,8 @@ if "m3_erreur" in st.session_state:
 
 res = st.session_state["m3_resultat"]
 k, tables = res["kpis"], res["tables"]
+couleur = {base: COULEURS[i % len(COULEURS)]
+           for i, base in enumerate(tables["bases"]["base"].tolist())}
 
 # ---- 4) KPI -----------------------------------------------------------------
 c = st.columns(3)
@@ -186,52 +187,15 @@ if k["zones_sans_route"]:
 
 # ---- 5) Carte ---------------------------------------------------------------
 st.subheader("Carte : bases, affectation des zones et arbre radio")
-pos = {r.zone: (r.lat, r.lon) for r in nodes[nodes["type"] == "zone"].itertuples()}
-pos.update({r.site: (r.lat, r.lon) for r in nodes[nodes["type"] == "site"].itertuples()})
-pos.update({r.sommet: (r.lat, r.lon) for r in tables["sommets_radio"].itertuples()})
-
-carte = folium.Map(location=[nodes["lat"].mean(), nodes["lon"].mean()], zoom_start=12,
-                   tiles="OpenStreetMap")
-bases = tables["bases"]["base"].tolist()
-couleur = {b: COULEURS[i % len(COULEURS)] for i, b in enumerate(bases)}
-
-g_aff = folium.FeatureGroup("Affectation zone → base")
-for r in tables["affectation"].itertuples():
-    if r.base in pos:
-        folium.PolyLine([pos[r.zone], pos[r.base]], color=couleur.get(r.base, "gray"),
-                        weight=2, dash_array="6", tooltip=f"{r.zone} → {r.base}").add_to(g_aff)
-    folium.CircleMarker(
-        pos[r.zone], radius=7, fill=True, fill_opacity=0.8,
-        color="red" if not (r.mode_acces == "route" or r.mode_acces.startswith("hors"))
-        else couleur.get(r.base, "gray"),
-        tooltip=f"{r.zone} — {r.nom} | base {r.base} | {r.mode_acces}",
-    ).add_to(g_aff)
-g_aff.add_to(carte)
-
-g_radio = folium.FeatureGroup("Arbre radio (Kruskal)")
-for r in tables["liaisons_radio"].itertuples():
-    folium.PolyLine([pos[r.base_a], pos[r.base_b]], color="black", weight=4,
-                    tooltip=f"{r.base_a} — {r.base_b} : {r.cout_dt:,.0f} DT").add_to(g_radio)
-g_radio.add_to(carte)
-
-g_sites = folium.FeatureGroup("Sites candidats")
-for r in tables["sites"].itertuples():
-    if r.ouverte:
-        icone = folium.Icon(color="blue", icon="home")
-    elif r.interdit:
-        icone = folium.Icon(color="red", icon="ban", prefix="fa")
-    else:
-        icone = folium.Icon(color="lightgray", icon="circle", prefix="fa")
-    folium.Marker((r.lat, r.lon), icon=icone,
-                  tooltip=f"{r.site} — {r.nom} | {r.cout_fixe_dt:,.0f} DT"
-                          f"{' | ouverte' if r.ouverte else ''}").add_to(g_sites)
-cc = tables["sommets_radio"].query("type == 'centre'").iloc[0]
-folium.Marker((cc.lat, cc.lon), icon=folium.Icon(color="black", icon="star"),
-              tooltip=f"Centre de commandement ({cc.sommet})").add_to(g_sites)
-g_sites.add_to(carte)
-carte.fit_bounds([[nodes["lat"].min(), nodes["lon"].min()],
-                  [nodes["lat"].max(), nodes["lon"].max()]])
-folium.LayerControl().add_to(carte)
+carte = create_map(
+    nodes,
+    couverture=upstream.get("couverture"),
+    bases=tables["bases"],
+    affectation=tables["affectation"],
+    liaisons_radio=tables["liaisons_radio"],
+    sommets_radio=tables["sommets_radio"],
+    sites_m3=tables["sites"],
+)
 st_folium(carte, height=520, use_container_width=True, returned_objects=[])
 
 # ---- Graphiques -------------------------------------------------------------
