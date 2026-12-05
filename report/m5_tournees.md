@@ -1,4 +1,4 @@
-# M5 — Première tournée de ravitaillement à un véhicule
+# M5 — Tournées de ravitaillement
 
 AbdelAziz Mseddi · Programmation linéaire en nombres entiers (PLNE)
 
@@ -52,6 +52,36 @@ Sur la solution relâchée observée, choisir les arcs dont la valeur est au moi
 python -m pytest -q tests/test_m5_model.py
 ```
 
+## Extension à plusieurs véhicules
+
+Le mode flotte utilise le même point d'entrée `solve(data, upstream, params)`. Il prend les mêmes nœuds, distances et bases ouvertes que le mode à un véhicule, ainsi que deux tables.
+
+| Entrée | Colonnes et rôle |
+| --- | --- |
+| `data["flotte"]` | `vehicule, base, capacite_t, kwh_par_km` donnent la base fixe, la charge utile et le taux de consommation de chaque camion. |
+| `data["approvisionnement"]` | `zone, base, tonnes` donne la quantité attribuée à chaque base pour une zone. Un lot positif est livré en entier par un camion de cette base. Une même zone peut recevoir des lots provenant de bases différentes. |
+
+Pour chaque camion `k`, le modèle autorise les arcs orientés disponibles entre son dépôt et les points relevant de sa base. Il minimise la somme `Σ_k Σ_(i,j) dᵢⱼ xₖᵢⱼ`, où `xₖᵢⱼ` indique que le camion emprunte l'arc. Chaque lot reçoit exactement une arrivée parmi les camions de sa base. Pour chaque camion, le flux entrant et le flux sortant s'équilibrent à chaque livraison. Au dépôt, le nombre de départs est égal au nombre de retours et vaut au plus un. La charge totale des lots visités par un camion est bornée par sa capacité. Les contraintes MTZ s'appliquent séparément à chaque camion pour éliminer les cycles entre livraisons.
+
+Les sorties partagées restent `tournees` et `conso`. Elles contiennent les véhicules qui effectuent une tournée. La table locale `livraisons` détaille les lots et les tonnes transportées par véhicule.
+
+### Résultats sur les mocks
+
+Les essais utilisent le réseau orienté de `roads.csv` et les ouvertures de `m3_bases.csv`. Le cas principal joint `m3_affectation.csv` aux demandes de `nodes.csv` et fournit des caractéristiques de camion dans le test.
+
+| Mesure | Résultat |
+| --- | --- |
+| Distance minimale et charge livrée | **72,8 km** pour **81 t**, avec cinq camions actifs et quatre bases. L'optimum a été vérifié par énumération des affectations et des ordres de visite par base. |
+| Consommation totale | **91,8 kWh** avec les taux du test. |
+| Relaxation linéaire | **64,4 km**, soit une borne inférieure d'environ 11,54 % à l'optimum entier. Les variables d'arc et de rang ont été relâchées. |
+| Arrondi des arcs au seuil de 0,5 | Infaisable pour la solution relâchée observée, après fixation des variables d'arc aux valeurs arrondies. |
+| Branch-and-bound | 0 nœud exploré et un gap final de 0 % lors de la mesure avec Gurobi 14.0.0. |
+| Zone servie par deux bases | S02 livre 5,5 t à Z01 et S03 livre 7 t. Les deux tournées totalisent **45,8 km**. |
+
+```bash
+python -m pytest -q tests/test_m5_flotte.py
+```
+
 ## Intégration
 
-Les prochains essais utiliseront le choix de distance de M8, les données de flotte validées, et une règle d'affectation commune avec M3. La carte, les scénarios intégrés et le modèle à plusieurs véhicules s'appuieront sur ces entrées.
+M3 expose actuellement ses quantités dans `resultat["tables"]["approvisionnement"]`. Pour l'intégration, il reste à convenir du passage de cette table à M5, à fournir la flotte validée et à confirmer avec M8 la définition de la distance en kilomètres. La page Streamlit utilise toujours le scénario mock à un véhicule.
