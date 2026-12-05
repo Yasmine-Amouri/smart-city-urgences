@@ -3,11 +3,11 @@
 from itertools import pairwise
 from pathlib import Path
 
-import networkx as nx
 import pandas as pd
 import pytest
 
 from core.contracts import check_outputs
+from modules.m5_tournees.mocks import construire_trajets_mock
 from modules.m5_tournees.model import solve
 
 
@@ -20,25 +20,7 @@ def entrees():
     roads = pd.read_csv(MOCKS / "roads.csv")
     bases = pd.read_csv(MOCKS / "m3_bases.csv")
 
-    # Le mock mesure les kilomètres sur les chemins les plus rapides ouverts.
-    graphe = nx.DiGraph()
-    for route in roads.itertuples(index=False):
-        if route.inondee:
-            continue
-        poids = {"temps_min": route.temps_min, "distance_km": route.distance_km}
-        graphe.add_edge(route.origine, route.destination, **poids)
-        if route.bidirectionnel:
-            graphe.add_edge(route.destination, route.origine, **poids)
-
-    distances = pd.DataFrame(
-        [
-            (origine, destination, nx.path_weight(graphe, chemin, "distance_km"))
-            for origine, chemins in nx.all_pairs_dijkstra_path(graphe, weight="temps_min")
-            for destination, chemin in chemins.items()
-            if origine != destination
-        ],
-        columns=["origine", "destination", "distance_km"],
-    )
+    distances, _ = construire_trajets_mock(roads)
     params = {
         "base": "S02",
         "points": ["N01", "N05", "N08"],
@@ -47,6 +29,27 @@ def entrees():
         "kwh_par_km": 1.2,
     }
     return {"nodes": nodes, "distances": distances}, {"m3": {"bases": bases}}, params
+
+
+def test_m5_mock_suit_les_troncons_ouverts_les_plus_rapides():
+    roads = pd.DataFrame(
+        [
+            ("N01", "N02", 5.0, 1.0, 0, 0),
+            ("N02", "N03", 7.0, 1.0, 0, 1),
+            ("N01", "N03", 4.0, 5.0, 0, 0),
+            ("N01", "N03", 1.0, 1.0, 1, 0),
+        ],
+        columns=["origine", "destination", "distance_km", "temps_min", "inondee", "bidirectionnel"],
+    )
+
+    distances, chemins = construire_trajets_mock(roads)
+    kilometres = distances.set_index(["origine", "destination"])["distance_km"]
+
+    assert chemins["N01", "N03"] == ["N01", "N02", "N03"]
+    assert kilometres.at["N01", "N03"] == pytest.approx(12.0)
+    assert chemins["N03", "N02"] == ["N03", "N02"]
+    assert ("N03", "N01") not in chemins
+    assert set(kilometres.index) == chemins.keys()
 
 
 def test_m5_resout_la_tournee_mock_de_58_5_km(entrees):
