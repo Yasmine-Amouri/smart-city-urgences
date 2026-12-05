@@ -21,3 +21,4 @@ st.markdown(
     "- **Budget** : répartir le budget de préparation entre les catégories.\n"
     "- **Bases** : choisir les bases de secours et visualiser les résultats sur une carte."
 )
+st.page_link("pages/5_Tournees.py", label="M5 — Calculer une tournée de ravitaillement")
