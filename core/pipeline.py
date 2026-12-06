@@ -126,6 +126,14 @@ def _preparer_m5(data: dict, upstream: dict, params: dict) -> tuple[dict, dict]:
         nodes = data["nodes"]
         zones_base = affectation.loc[affectation["base"] == p["base"], "zone"]
         candidates = nodes[(nodes["type"] == "zone") & nodes["zone"].isin(zones_base)]
+        # Seulement les zones où le camion peut aller ET d'où il peut revenir :
+        # en crue centennale, une zone affectée peut être coupée de sa base.
+        depot = nodes.loc[(nodes["type"] == "site") & (nodes["site"] == p["base"]), "node"]
+        if len(depot) == 1:
+            paires = set(zip(temps["origine"], temps["destination"]))
+            d = depot.iloc[0]
+            candidates = candidates[[(d, n) in paires and (n, d) in paires
+                                     for n in candidates["node"]]]
         points, charge = [], 0.0
         for node, demande in candidates.sort_values("demande_vivres_t")[
                 ["node", "demande_vivres_t"]].itertuples(index=False):
