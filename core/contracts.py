@@ -7,9 +7,15 @@ Règle d'équipe : ce fichier est la seule référence des formats échangés.
   les modules listés dans "utilise_par".
 
 Conventions communes :
-- Identifiants : zones "Z01".."Z20", noeuds du graphe "N01"..,
-  sites candidats "S01".., véhicules "V1".., équipes "E1"..,
-  interventions "I01"..
+- Identifiants : zones "Z0001".., noeuds du graphe "N0001"..,
+  sites candidats "S0001".., véhicules "V1".., équipes "E1"..,
+  interventions "I01"..  (les mocks de data/mocks/ gardent "Z01", "N01"...)
+- Un même lieu a deux identifiants dans data/base/nodes.csv :
+  son NŒUD dans le graphe routier ("N0001", colonne node, seul identifiant
+  utilisé par roads.csv) et sa ZONE ("Z0001", colonne zone) ou son SITE
+  ("S0001", colonne site). Ex. : N0001 = Z0001 (Tunis), N2323 = S0001.
+  Chaque sortie précise ci-dessous lequel elle utilise ; la correspondance
+  N <-> Z <-> S se fait avec les colonnes node / zone / site de nodes.csv.
 - Périodes : entiers 1..12 (une période = 2 h).
 - Unités : temps de trajet en minutes, horaires en heures depuis le début de
   la crise, puissance en kW, énergie en kWh, distances en km, argent en DT.
@@ -35,15 +41,20 @@ CONTRACTS = {
     },
     "m8": {  # Théorie des graphes
         "temps": {
+            # origine / destination = identifiants de NŒUDS ("N0001"),
+            # pas de zone ni de site. Orienté : A -> B peut différer de B -> A
+            # (routes à sens unique). Paire absente = pas de route.
             "colonnes": {"origine": str, "destination": str, "temps_min": float},
             "utilise_par": ["m3", "m4", "m5", "m7"],
         },
         "chemins": {
+            # origine / destination / chemin = identifiants de NŒUDS
             "colonnes": {"origine": str, "destination": str,
-                         "chemin": str},  # ex. "N01>N04>N07"
+                         "chemin": str},  # ex. "N0001>N0004>N0007"
             "utilise_par": ["cartes"],
         },
         "isolees": {
+            # zone = identifiant de ZONE ("Z0001"), pas de nœud
             "colonnes": {"zone": str},
             "utilise_par": ["m3", "m4"],
         },
