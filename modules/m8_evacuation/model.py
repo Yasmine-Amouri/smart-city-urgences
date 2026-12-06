@@ -8,6 +8,8 @@ modules ont besoin, malgré les routes inondées :
 - isolees : zones coupées du centre de commandement -> M3, M4.
 
 Méthodes : Dijkstra (dijkstra.py) et BFS (bfs.py), codés à la main.
+Vérification : le même plus court chemin écrit en PLNE et résolu par Gurobi
+(plne.py) sur quelques paires ; tableau tables["verification_plne"].
 
 Zone isolée : une équipe doit pouvoir y ALLER depuis le centre et en REVENIR.
 On fait donc deux BFS depuis le centre, sur le graphe (zones atteignables) et
@@ -28,12 +30,35 @@ from core.loader import validate_columns
 from modules.m8_evacuation.bfs import bfs
 from modules.m8_evacuation.dijkstra import dijkstra, reconstruire_chemin
 from modules.m8_evacuation.graphe import construire_graphe, inverser, nombre_arcs
+from modules.m8_evacuation.plne import COLONNES as COLONNES_PLNE
+from modules.m8_evacuation.plne import comparer_avec_dijkstra
 
 PARAMS_DEFAUT = {
     "facteur_inondation": 1.5,  # crue moyenne (S0) : temps d'un arc inondé × 1,5
     "routes_coupees": False,    # crue centennale (S1) : arcs inondés supprimés
     "centre_node": None,        # None => zone la plus peuplée de la sélection (comme M3)
+    "paires_plne": 3,           # vérification Gurobi : centre -> les N zones les plus loin (0 = non)
 }
+
+
+def _verifier_plne(graphe, centre: str, df_temps: pd.DataFrame, n: int):
+    """Compare Dijkstra et la PLNE (plne.py) sur les n trajets les plus longs depuis le centre.
+
+    Ne fait jamais échouer M8 : sans Gurobi, le tableau est vide et le KPI
+    explique pourquoi.
+    """
+    vide = pd.DataFrame(columns=COLONNES_PLNE)
+    if n <= 0:
+        return vide, "non demandée"
+    depuis = df_temps[df_temps["origine"] == centre].nlargest(n, "temps_min")
+    try:
+        comp = comparer_avec_dijkstra(graphe, list(zip(depuis["origine"], depuis["destination"])))
+    except Exception as erreur:  # pas de gurobipy, licence absente…
+        return vide, f"indisponible ({type(erreur).__name__}: {erreur})"
+    if comp.empty:
+        return comp, "aucune paire reliée"
+    ok = bool(comp["identiques"].all()) and bool(comp["relaxation_entiere"].all())
+    return comp, "OK : mêmes temps, relaxation entière" if ok else "ÉCART : voir le tableau"
 
 
 def _centre(zones: pd.DataFrame, centre_node) -> str:
@@ -99,6 +124,9 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
     outputs = {"temps": df_temps, "chemins": df_chemins, "isolees": df_isolees}
     check_outputs("m8", outputs)
 
+    # ---- Vérification de Dijkstra par la PLNE (Gurobi) ----------------------
+    df_plne, verif_plne = _verifier_plne(graphe, centre, df_temps, int(p["paires_plne"]))
+
     inondees = int((roads["inondee"] == 1).sum()) if "inondee" in roads.columns else 0
     kpis = {
         "centre_node": centre,
@@ -112,12 +140,14 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
         "nb_zones_isolees": len(df_isolees),
         "temps_moyen_min": float(df_temps["temps_min"].mean()) if len(df_temps) else None,
         "temps_max_min": float(df_temps["temps_min"].max()) if len(df_temps) else None,
+        "verification_plne": verif_plne,
         "temps_calcul_s": round(time.perf_counter() - debut, 3),
     }
     return {
         "status": "optimal",  # Dijkstra donne la solution exacte
         "objective": None,    # pas de fonction objectif unique : un problème par paire
-        "tables": {"temps": df_temps, "chemins": df_chemins, "accessibilite": df_acces},
+        "tables": {"temps": df_temps, "chemins": df_chemins, "accessibilite": df_acces,
+                   "verification_plne": df_plne},
         "kpis": kpis,
         "outputs": outputs,
     }
