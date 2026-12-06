@@ -21,7 +21,31 @@ Conventions communes :
   la crise, puissance en kW, énergie en kWh, distances en km, argent en DT.
 """
 
+from typing import Optional, TypedDict
+
 import pandas as pd
+
+
+class ModuleResult(TypedDict):
+    """Ce que renvoie chaque solve(data, upstream, params) -> ModuleResult.
+
+    C'est un dictionnaire ordinaire (on lit resultat["kpis"]) : le TypedDict
+    sert seulement de référence et d'aide à l'autocomplétion.
+
+    - status    : "optimal", "time_limit" (solution trouvée avant la limite de
+                  temps) ou "infeasible". Le pipeline ajoute "non_implemente"
+                  (model.py sans solve) et "erreur" (solve a levé une exception).
+    - objective : valeur de la fonction objectif (None si pas de solution).
+    - tables    : DataFrames à afficher dans la page du module.
+    - kpis      : indicateurs pour le tableau de bord, ex. {"gap": 0.0}.
+    - outputs   : sorties transmises aux modules aval ; leur format est donné
+                  par CONTRACTS ci-dessous et vérifié par check_outputs().
+    """
+    status: str
+    objective: Optional[float]
+    tables: dict
+    kpis: dict
+    outputs: dict
 
 # Pour chaque module : ses sorties, et pour chaque sortie ses colonnes et types.
 # "dict" = dictionnaire Python (pas un DataFrame), avec ses clés obligatoires.
@@ -44,7 +68,10 @@ CONTRACTS = {
             # origine / destination = identifiants de NŒUDS ("N0001"),
             # pas de zone ni de site. Orienté : A -> B peut différer de B -> A
             # (routes à sens unique). Paire absente = pas de route.
-            "colonnes": {"origine": str, "destination": str, "temps_min": float},
+            # distance_km = longueur du chemin le plus RAPIDE (pas le plus court
+            # en km), utilisée par M5 pour les tournées et l'énergie consommée.
+            "colonnes": {"origine": str, "destination": str, "temps_min": float,
+                         "distance_km": float},
             "utilise_par": ["m3", "m4", "m5", "m7"],
         },
         "chemins": {
