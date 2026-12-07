@@ -408,3 +408,48 @@ res = solve({"nodes": nodes, "roads": roads}, upstream, {"T_max_min": 30})
 python -m pytest tests/test_m3_model.py tests/test_mock_m3.py -v
 streamlit run app/Home.py   # puis la page « Bases » : ville fictive ou gouvernorat réel
 ```
+
+# Module M7 — Bornes de recharge des véhicules d'urgence (PLM, charge fixe)
+
+**Auteur :** Alaa · **Détail complet (modèle, résultats, relaxation, scénarios) :** [`report/m7_recharge.md`](report/m7_recharge.md)
+
+M7 choisit où ouvrir des stations de recharge (`y(s)` binaire), combien de bornes y
+installer (`n(s)` entier) et planifie la recharge de chaque véhicule sur 12 périodes de
+2 h (`w`, `e`, `q`). Contrainte de charge fixe `n(s) ≤ N_max · y(s)` (CH3), budget
+`B_recharge` (M1), puissance disponible au poste (M6), fenêtres de recharge, stations
+proches des bases (M3, temps M8), consommation du camion de M5. Les écarts (budget ou
+puissance insuffisants) sont pénalisés : le modèle reste toujours réalisable.
+
+```python
+from modules.m7_recharge.model import solve
+res = solve({"nodes": nodes}, upstream, params)   # upstream : bases, conso, temps, puissance_dispo, budgets
+res["outputs"]["stations"]        # site, nb_bornes
+res["outputs"]["plan_recharge"]   # vehicule, site, periode, kwh
+```
+
+| Fichier | Rôle |
+|---|---|
+| `modules/m7_recharge/model.py` | Modèle PLM + analyse relaxation / arrondi / Branch and Bound |
+| `app/pages/7_Recharge.py` | Page : ville fictive (import de fichiers) ou gouvernorat réel (chaîne M1 → M5), carte, charge par période, export |
+| `data/mocks/m7_params.json`, `m7_flotte.csv` | Paramètres et flotte de secours par base |
+| `data/mocks/m5_conso.csv`, `m6_puissance_dispo.csv` | Mocks des entrées M5 et M6 (ville fictive) |
+| `data/mocks/m7_stations.csv`, `m7_plan_recharge.csv` | Sorties M7 sur la ville fictive (tableau de bord, cartes) |
+| `tests/test_m7_model.py` | 13 tests : contrat, charge fixe, budget, puissance, fenêtres, scénarios S2/S3/S5 |
+
+Résultat S0 : ville fictive, 3 stations et 4 bornes pour 112 000 DT. Tunis, 1 station
+(S0001) et 3 bornes pour 56 000 DT. Dans les deux cas, 100 % de l'énergie demandée est
+fournie.
+
+```bash
+python -m pytest -q tests/test_m7_model.py
+```
+
+## IHM commune (squelette Streamlit)
+
+`core/ui.py` regroupe la mise en page partagée : `configurer_page`, `entete`,
+`importer_table` (import CSV / Excel / JSON avec vérification des colonnes),
+`kpis_solveur` (statut, objectif, temps, gap), `ligne_kpi`, `tableaux_et_export`
+(onglets + export Excel multi-onglets et CSV) et `navigation`. L'accueil
+(`app/Home.py`) permet de choisir un gouvernorat et un scénario, puis de lancer
+« Tout résoudre » (`core/pipeline.py`). Le résultat est gardé dans
+`st.session_state["pipeline"]` pour le tableau de bord et la comparaison des scénarios.
