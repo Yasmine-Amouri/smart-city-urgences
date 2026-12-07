@@ -1,0 +1,162 @@
+"""Tests de M8 : graphe inondé, Dijkstra, BFS et solve()."""
+
+from pathlib import Path
+
+import networkx as nx
+import pandas as pd
+import pytest
+
+from core.contracts import check_outputs
+from core.pipeline import charger_donnees, run_pipeline
+from modules.m3_bases.temps import temps_provisoires
+from modules.m8_evacuation.bfs import bfs
+from modules.m8_evacuation.dijkstra import dijkstra, reconstruire_chemin
+from modules.m8_evacuation.graphe import construire_graphe, inverser
+from modules.m8_evacuation.model import solve
+
+MOCKS = Path(__file__).resolve().parents[1] / "data" / "mocks"
+
+
+# --------------------------------------------------------------------------- #
+# Petit exemple à la main (sert aussi de trace de Dijkstra pour le rapport)
+#
+#   Routes (minutes = km) :
+#     A-B 4, A-C 1, C-B 2, C-D 8, B-D 5 (inondée), D->E 3 (sens unique)
+#
+#   Depuis A : C = 1, B = min(4, 1+2) = 3, D = min(3+5, 1+8) = 8, E = 8+3 = 11
+#   Plus court chemin A -> E : A > C > B > D > E
+#   E est atteignable depuis A mais ne peut pas revenir (sens unique) : isolée.
+# --------------------------------------------------------------------------- #
+def _routes_exemple():
+    return pd.DataFrame({
+        "origine":        ["A", "A", "C", "B", "C", "D"],
+        "destination":    ["B", "C", "B", "D", "D", "E"],
+        "temps_min":      [4.0, 1.0, 2.0, 5.0, 8.0, 3.0],
+        "distance_km":    [4.0, 1.0, 2.0, 5.0, 8.0, 3.0],
+        "inondee":        [0, 0, 0, 1, 0, 0],
+        "bidirectionnel": [1, 1, 1, 1, 1, 0],
+    })
+
+
+def _noeuds_exemple():
+    return pd.DataFrame({
+        "node": ["A", "B", "C", "D", "E"],
+        "nom": ["A", "B", "C", "D", "E"],
+        "type": ["zone"] * 5,
+        "zone": ["ZA", "ZB", "ZC", "ZD", "ZE"],
+        "population": [1000, 10, 10, 10, 10],  # A = centre (zone la plus peuplée)
+    })
+
+
+def test_dijkstra_exemple_a_la_main():
+    g = construire_graphe(_routes_exemple(), facteur_inondation=1.0)
+    temps, km, pred = dijkstra(g, "A")
+    assert temps == {"A": 0, "C": 1, "B": 3, "D": 8, "E": 11}
+    assert reconstruire_chemin(pred, "E") == ["A", "C", "B", "D", "E"]
+    assert km["E"] == 11
+    assert reconstruire_chemin(pred, "Z") == []
+
+
+def test_inondation_ralentit_ou_coupe():
+    ralentie = construire_graphe(_routes_exemple(), facteur_inondation=2.0)
+    assert dijkstra(ralentie, "A")[0]["D"] == 9  # B-D vaut 10 : on passe par C-D (1+8)
+    coupee = construire_graphe(_routes_exemple(), routes_coupees=True)
+    assert "D" not in coupee["B"] and "B" not in coupee["D"]
+
+
+def test_sens_unique_un_bfs_ne_suffit_pas():
+    g = construire_graphe(_routes_exemple())
+    assert "E" in bfs(g, "A")                # on peut aller en E...
+    assert "E" not in bfs(inverser(g), "A")  # ...mais pas en revenir
+
+
+def test_solve_exemple_zone_piege_isolee():
+    res = solve({"nodes": _noeuds_exemple(), "roads": _routes_exemple()}, {}, {})
+    acces = res["tables"]["accessibilite"].set_index("zone")
+    assert bool(acces.at["ZE", "atteignable_depuis_centre"])
+    assert not bool(acces.at["ZE", "peut_rejoindre_centre"])
+    assert list(res["outputs"]["isolees"]["zone"]) == ["ZE"]
+    assert res["kpis"]["centre_node"] == "A"
+
+
+def test_bfs_egal_networkx_et_zone_coupee():
+    routes = _routes_exemple()
+    routes.loc[len(routes)] = ["X", "Y", 1.0, 1.0, 0, 1]  # îlot séparé du reste
+    g = construire_graphe(routes)
+    g_nx = nx.DiGraph([(u, v) for u in g for v in g[u]])
+    for depart in g:
+        assert bfs(g, depart) == nx.descendants(g_nx, depart) | {depart}
+    assert "X" not in bfs(g, "A")
+
+
+# --------------------------------------------------------------------------- #
+# Données réelles (gouvernorat de Tunis, réseau complet)
+# --------------------------------------------------------------------------- #
+@pytest.fixture(scope="module")
+def tunis():
+    return charger_donnees("Tunis")
+
+
+def _vers_networkx(g):
+    g_nx = nx.DiGraph()
+    g_nx.add_nodes_from(g)  # garde les nœuds dont toutes les routes sont coupées
+    g_nx.add_weighted_edges_from((u, v, t) for u in g for v, (t, _) in g[u].items())
+    return g_nx
+
+
+@pytest.mark.parametrize("coupees", [False, True])
+def test_dijkstra_egal_networkx_sur_tunis(tunis, coupees):
+    g = construire_graphe(tunis["roads"], routes_coupees=coupees)
+    g_nx = _vers_networkx(g)
+    for source in tunis["nodes"]["node"].head(8):
+        attendu = nx.single_source_dijkstra_path_length(g_nx, source)
+        obtenu = dijkstra(g, source)[0]
+        assert obtenu.keys() == attendu.keys()
+        assert all(obtenu[n] == pytest.approx(attendu[n]) for n in attendu)
+
+
+@pytest.mark.parametrize("coupees", [False, True])
+def test_m8_donne_les_memes_temps_que_le_provisoire_de_m3(tunis, coupees):
+    """Kallel peut remplacer modules/m3_bases/temps.py par M8 sans changer ses résultats."""
+    res = solve(tunis, {}, {"routes_coupees": coupees})
+    m3 = temps_provisoires(tunis["nodes"], tunis["roads"], routes_coupees=coupees)
+    fusion = m3.merge(res["outputs"]["temps"], on=["origine", "destination"],
+                      suffixes=("_m3", "_m8"), how="left")
+    assert fusion["temps_min_m8"].notna().all()
+    assert fusion["temps_min_m8"].to_numpy() == pytest.approx(fusion["temps_min_m3"].to_numpy())
+
+
+def test_solve_tunis_contrat_et_distances(tunis):
+    res = solve(tunis, {}, {})
+    check_outputs("m8", res["outputs"])
+    temps, chemins = res["outputs"]["temps"], res["outputs"]["chemins"]
+    n = len(tunis["nodes"])
+    assert len(temps) == n * (n - 1)  # toutes les paires sont reliées en crue moyenne
+    assert res["outputs"]["isolees"].empty
+
+    # distance_km = somme des km le long du chemin donné dans chemins
+    g = construire_graphe(tunis["roads"])
+    ligne = chemins.iloc[123]
+    noeuds = ligne["chemin"].split(">")
+    km = sum(g[u][v][1] for u, v in zip(noeuds, noeuds[1:]))
+    attendu = temps.set_index(["origine", "destination"]).at[
+        (ligne["origine"], ligne["destination"]), "distance_km"]
+    assert km == pytest.approx(attendu)
+
+
+def test_mock_ville_fictive():
+    nodes = pd.read_csv(MOCKS / "nodes.csv")
+    roads = pd.read_csv(MOCKS / "roads.csv")
+    res = solve({"nodes": nodes, "roads": roads}, {}, {"routes_coupees": True})
+    mock = pd.read_csv(MOCKS / "m8_temps.csv")
+    fusion = mock.merge(res["outputs"]["temps"], on=["origine", "destination"],
+                        suffixes=("_mock", "_m8"))
+    assert len(fusion) == len(mock)
+    assert fusion["temps_min_m8"].to_numpy() == pytest.approx(fusion["temps_min_mock"].to_numpy())
+
+
+def test_chaine_complete_avec_m8(tunis):
+    res = run_pipeline(data=tunis)
+    assert res["m8"]["status"] == "optimal"
+    assert res["m3"]["kpis"]["source_temps"] == "M8"
+    assert res["m5"]["status"] in {"optimal", "time_limit"}, res["m5"]["erreur"]

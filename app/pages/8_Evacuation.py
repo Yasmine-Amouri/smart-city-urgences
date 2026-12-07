@@ -1,0 +1,350 @@
+"""Page M8 — Réseau routier inondé : plus courts chemins, zones isolées, PLNE.
+
+Structure « page type » : 1) données, 2) paramètres, 3) résolution (automatique,
+M8 prend moins d'une seconde), 4) KPI, 5) trajet + carte, 6) avant / après,
+7) tableaux + export.
+
+« Avant inondation » = même réseau sans aucun effet de l'eau (aucune route
+ralentie ni coupée). « Après » = le réglage choisi dans la barre latérale.
+"""
+
+import io
+import sys
+from pathlib import Path
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+from streamlit_folium import st_folium
+
+RACINE = Path(__file__).resolve().parents[2]
+if str(RACINE) not in sys.path:
+    sys.path.insert(0, str(RACINE))
+
+from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
+from modules.m8_evacuation.carte import (COULEUR_ACCESSIBLE, COULEUR_APRES,  # noqa: E402
+                                         COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
+                                         COULEUR_ISOLEE, carte_evacuation, positions)
+from modules.m8_evacuation.model import PARAMS_DEFAUT, solve  # noqa: E402
+
+BASE = RACINE / "data" / "base"
+MOCKS = RACINE / "data" / "mocks"
+REEL = "Tunisie — un gouvernorat (data/base)"
+FICTIF = "Ville fictive (data/mocks)"
+
+st.set_page_config(page_title="M8 — Réseau routier inondé", layout="wide")
+st.title("Réseau routier inondé")
+st.caption("Module M8. Temps de trajet par Dijkstra, zones isolées par BFS, "
+           "chemins contrôlés par une PLNE résolue avec Gurobi.")
+constat = st.empty()  # la phrase-résultat, remplie une fois M8 calculé
+
+
+# ---- 1) Données -------------------------------------------------------------
+@st.cache_data(show_spinner="Chargement des données…")
+def _donnees(source: str, gouvernorat: str):
+    """(sélection, réseau routier complet, tous les nœuds pour les positions)."""
+    if source == FICTIF:
+        nodes = pd.read_csv(MOCKS / "nodes.csv")
+        return nodes, pd.read_csv(MOCKS / "roads.csv"), nodes
+    tous = pd.read_csv(BASE / "nodes.csv")
+    selection = load_directory(BASE, gouvernorat=gouvernorat)["nodes"]
+    return selection, pd.read_csv(BASE / "roads.csv"), tous
+
+
+@st.cache_data(show_spinner="Calcul des plus courts chemins…")
+def _m8(source: str, gouvernorat: str, facteur: float, coupees: bool, centre: str,
+        paires_plne: int):
+    selection, roads, _ = _donnees(source, gouvernorat)
+    return solve({"nodes": selection, "roads": roads}, {},
+                 {"facteur_inondation": facteur, "routes_coupees": coupees,
+                  "centre_node": centre, "paires_plne": paires_plne})
+
+
+with st.expander("Données", expanded=False):
+    source = st.radio("Jeu de données", [REEL, FICTIF], horizontal=True)
+    gouv = ""
+    if source == REEL:
+        gouv = st.selectbox("Gouvernorat", LISTE_GOUVERNORATS,
+                            index=LISTE_GOUVERNORATS.index("Tunis"))
+    selection, roads, tous = _donnees(source, gouv)
+    nb_inondees = int((roads["inondee"] == 1).sum())
+    st.caption(f"{(selection['type'] == 'zone').sum()} zones et "
+               f"{(selection['type'] == 'site').sum()} sites sélectionnés. Les chemins sont "
+               f"calculés sur le réseau routier complet ({len(roads)} routes dont "
+               f"{nb_inondees} inondées), sinon le graphe serait coupé aux limites du "
+               "gouvernorat.")
+
+zones = selection[selection["type"] == "zone"].sort_values("population", ascending=False)
+noms = tous.set_index("node")["nom"].to_dict()  # aussi les carrefours hors sélection
+types = selection.set_index("node")["type"].to_dict()
+
+
+def _libelle(n: str) -> str:
+    return f"{noms.get(n, '?')} ({types.get(n, '?')} {n})"
+
+
+def _fr(x: float, decimales: int = 1) -> str:
+    """Nombre à la française : 1 234,5 (espace insécable pour les milliers)."""
+    return f"{x:,.{decimales}f}".replace(",", "\u202f").replace(".", ",")
+
+
+# Noms de colonnes lisibles (affichage et export ; les sorties de M8 gardent les leurs)
+LIBELLES = {
+    "origine": "Origine", "destination": "Destination", "temps_min": "Temps (min)",
+    "distance_km": "Distance (km)", "chemin": "Itinéraire (nœuds)", "zone": "Zone",
+    "node": "Nœud", "nom": "Nom", "atteignable_depuis_centre": "Atteignable depuis le centre",
+    "peut_rejoindre_centre": "Peut rejoindre le centre", "isolee": "Isolée",
+    "avant_min": "Avant (min)", "apres_min": "Après (min)", "retard_min": "Retard (min)",
+    "etat": "État", "temps_dijkstra_min": "Dijkstra (min)", "temps_plne_min": "PLNE (min)",
+    "temps_relaxation_min": "Relaxation linéaire (min)",
+    "relaxation_entiere": "Relaxation déjà entière", "identiques": "Mêmes temps",
+    "nb_arcs_sous_graphe": "Arcs du sous-graphe", "calcul_dijkstra_s": "Calcul Dijkstra (s)",
+    "calcul_plne_s": "Calcul Gurobi (s)",
+}
+KPI_LIBELLES = {
+    "centre_node": "Centre de commandement", "nb_noeuds_graphe": "Nœuds du graphe",
+    "nb_arcs_graphe": "Arcs du graphe", "nb_routes_inondees": "Routes inondées",
+    "traitement_inondation": "Traitement des routes inondées",
+    "nb_lieux_selectionnes": "Lieux sélectionnés", "nb_paires_reliees": "Trajets possibles",
+    "nb_zones_isolees": "Zones isolées", "temps_moyen_min": "Temps moyen (min)",
+    "temps_max_min": "Temps maximal (min)", "verification_plne": "Contrôle par Gurobi",
+    "temps_calcul_s": "Temps de calcul (s)",
+}
+
+
+def _lisible(df: pd.DataFrame) -> pd.DataFrame:
+    return df.rename(columns=LIBELLES)
+
+
+# ---- 2) Paramètres ----------------------------------------------------------
+with st.sidebar:
+    st.header("Paramètres")
+    crue = st.radio("Inondation", ["Crue moyenne (S0) : routes inondées ralenties",
+                                   "Crue centennale (S1) : routes inondées coupées"])
+    coupees = crue.startswith("Crue centennale")
+    facteur = st.slider("Ralentissement d'une route inondée (×)", 1.0, 5.0,
+                        float(PARAMS_DEFAUT["facteur_inondation"]), 0.1, disabled=coupees,
+                        help="Temps de parcours d'une route inondée multiplié par ce facteur.")
+    centre = st.selectbox("Centre de commandement", zones["node"].tolist(), index=0,
+                          format_func=_libelle,
+                          help="Par défaut : la zone la plus peuplée (comme M3).")
+    paires_plne = st.number_input("Vérification PLNE : nombre de trajets", 0, 5,
+                                  int(PARAMS_DEFAUT["paires_plne"]),
+                                  help="Les N trajets les plus longs depuis le centre sont "
+                                       "recalculés par Gurobi. 0 = pas de vérification.")
+    afficher_routes = st.checkbox("Dessiner les routes sur la carte", True,
+                                  help="Décocher si la carte est lente.")
+
+# ---- 3) Résolution (avant et après inondation) ------------------------------
+try:
+    apres = _m8(source, gouv, float(facteur), coupees, centre, int(paires_plne))
+    avant = _m8(source, gouv, 1.0, False, centre, 0)
+except (ValueError, KeyError) as e:
+    st.error(f"M8 n'a pas pu tourner : {e}")
+    st.stop()
+
+ka, kv = apres["kpis"], avant["kpis"]
+ta, tv = apres["tables"], avant["tables"]
+n_lieux = ka["nb_lieux_selectionnes"]
+
+# ---- Phrase-résultat en tête de page ----------------------------------------
+lieu = gouv if source == REEL else "Ville fictive"
+scenario = "crue centennale" if coupees else \
+    f"crue moyenne (routes inondées × {_fr(facteur, 1).removesuffix(',0')})"
+if ka["nb_zones_isolees"]:
+    constat.subheader(f"{lieu}, {scenario} : {ka['nb_zones_isolees']} zones sur {len(zones)} "
+                      "sont coupées du centre de commandement.")
+elif kv["temps_moyen_min"] and ka["temps_moyen_min"]:
+    hausse = 100 * (ka["temps_moyen_min"] / kv["temps_moyen_min"] - 1)
+    constat.subheader(f"{lieu}, {scenario} : aucune zone isolée, mais les trajets prennent "
+                      f"{hausse:.0f} % de temps en plus.")
+
+# ---- 4) KPI -----------------------------------------------------------------
+def _ecart(n: int, suffixe: str = ""):
+    """Delta affiché seulement s'il y a un changement par rapport à avant l'inondation."""
+    return f"{n:+d}{suffixe}".replace("-", "−") if n else None
+
+
+c = st.columns(4)
+c[0].metric("Zones isolées", f"{ka['nb_zones_isolees']} sur {len(zones)}",
+            _ecart(ka["nb_zones_isolees"] - kv["nb_zones_isolees"]), delta_color="inverse")
+c[1].metric("Trajets possibles", f"{_fr(ka['nb_paires_reliees'], 0)} sur "
+            f"{_fr(n_lieux * (n_lieux - 1), 0)}",
+            _ecart(ka["nb_paires_reliees"] - kv["nb_paires_reliees"]), delta_color="normal")
+moy_a, moy_v = ka["temps_moyen_min"], kv["temps_moyen_min"]
+c[2].metric("Temps moyen d'un trajet", f"{_fr(moy_a)} min" if moy_a else "—",
+            f"+{_fr(moy_a - moy_v)} min" if moy_a and moy_v and moy_a > moy_v
+            else (f"−{_fr(moy_v - moy_a)} min" if moy_a and moy_v and moy_a < moy_v else None),
+            delta_color="inverse")
+c[3].metric("Routes inondées", _fr(ka["nb_routes_inondees"], 0),
+            "coupées" if coupees else f"temps × {_fr(facteur, 1).removesuffix(',0')}",
+            delta_color="off")
+controle = ka["verification_plne"]
+if controle.startswith("OK"):
+    controle = ("réussi, Gurobi trouve les mêmes temps que Dijkstra et la relaxation "
+                "linéaire est déjà entière")
+st.caption(f"Graphe de {_fr(ka['nb_noeuds_graphe'], 0)} nœuds et "
+           f"{_fr(ka['nb_arcs_graphe'], 0)} arcs, calculé en {_fr(ka['temps_calcul_s'], 2)} s. "
+           f"Contrôle par Gurobi : {controle}.")
+if ka["nb_zones_isolees"] and ka["nb_paires_reliees"] < kv["nb_paires_reliees"]:
+    st.warning("Le temps moyen ne compte que les trajets encore possibles : quand des zones "
+               "sont isolées, il peut baisser alors que la situation est pire. "
+               "Regardez aussi le nombre de zones isolées.")
+
+# ---- Temps depuis le centre, avant / après (sert au trajet par défaut et à la partie 6)
+depuis_v = tv["temps"][tv["temps"]["origine"] == ka["centre_node"]][["destination", "temps_min"]]
+depuis_a = ta["temps"][ta["temps"]["origine"] == ka["centre_node"]][["destination", "temps_min"]]
+comparaison = (zones[["node", "zone", "nom"]]
+               .merge(depuis_v.rename(columns={"destination": "node", "temps_min": "avant_min"}),
+                      on="node", how="left")
+               .merge(depuis_a.rename(columns={"destination": "node", "temps_min": "apres_min"}),
+                      on="node", how="left"))
+comparaison = comparaison[comparaison["node"] != ka["centre_node"]]
+comparaison["retard_min"] = comparaison["apres_min"] - comparaison["avant_min"]
+comparaison["etat"] = comparaison["apres_min"].map(
+    lambda t: "isolée" if pd.isna(t) else "accessible")
+
+# ---- 5) Trajet + carte ------------------------------------------------------
+st.subheader("Trajet entre deux lieux")
+lieux = selection["node"].tolist()
+c1, c2 = st.columns(2)
+origine = c1.selectbox("Origine", lieux, index=lieux.index(centre), format_func=_libelle)
+autres = [n for n in lieux if n != origine]
+# Par défaut : la zone la plus retardée par l'inondation (la plus parlante à montrer)
+plus_retardee = comparaison.dropna(subset=["retard_min"]).nlargest(1, "retard_min")["node"]
+defaut = autres[-1]
+if len(plus_retardee) and plus_retardee.iloc[0] in autres:
+    defaut = plus_retardee.iloc[0]
+destination = c2.selectbox("Destination", autres, index=autres.index(defaut), format_func=_libelle)
+
+
+def _trajet(tables: dict):
+    """(temps, km, liste de nœuds) pour origine -> destination, ou None si pas de route."""
+    t = tables["temps"]
+    ligne = t[(t["origine"] == origine) & (t["destination"] == destination)]
+    if ligne.empty:
+        return None
+    ch = tables["chemins"]
+    chemin = ch[(ch["origine"] == origine) & (ch["destination"] == destination)]["chemin"]
+    return float(ligne["temps_min"].iloc[0]), float(ligne["distance_km"].iloc[0]), \
+        chemin.iloc[0].split(">")
+
+
+trajet_a, trajet_v = _trajet(ta), _trajet(tv)
+c = st.columns(3)
+if trajet_v:
+    c[0].metric("Avant inondation", f"{_fr(trajet_v[0])} min", f"{_fr(trajet_v[1])} km",
+                delta_color="off")
+if trajet_a:
+    retard = trajet_a[0] - trajet_v[0] if trajet_v else None
+    c[1].metric("Après inondation", f"{_fr(trajet_a[0])} min",
+                f"+{_fr(retard)} min" if retard else None, delta_color="inverse")
+    c[2].metric("Tronçons de route", len(trajet_a[2]) - 1, f"{_fr(trajet_a[1])} km",
+                delta_color="off")
+    with st.expander(f"Itinéraire détaillé ({len(trajet_a[2]) - 1} tronçons)"):
+        st.markdown(" → ".join(noms.get(n, n) for n in trajet_a[2]))
+else:
+    c[1].error("Aucune route après l'inondation : trajet impossible (équipe nautique, M4).")
+
+carte = carte_evacuation(positions(tous), selection, roads, ta["accessibilite"],
+                         ka["centre_node"], coupees,
+                         chemin_apres=trajet_a[2] if trajet_a else None,
+                         chemin_avant=trajet_v[2] if trajet_v else None,
+                         afficher_routes=afficher_routes)
+st_folium(carte, height=560, use_container_width=True, returned_objects=[])
+
+
+def _pastille(couleur: str, texte: str, forme: str = "ligne") -> str:
+    if forme == "point":
+        dessin = (f"<span style='display:inline-block;width:11px;height:11px;border-radius:50%;"
+                  f"background:{couleur};vertical-align:-1px'></span>")
+    elif forme == "tirets":
+        dessin = (f"<span style='display:inline-block;width:22px;border-top:3px dashed {couleur};"
+                  "vertical-align:3px'></span>")
+    else:
+        dessin = (f"<span style='display:inline-block;width:22px;border-top:4px solid {couleur};"
+                  "vertical-align:3px'></span>")
+    return f"<span style='margin-right:18px;white-space:nowrap'>{dessin}&nbsp;{texte}</span>"
+
+
+legende = [
+    _pastille(COULEUR_APRES, "trajet après inondation"),
+    _pastille(COULEUR_AVANT, "trajet avant", "tirets"),
+    _pastille(COULEUR_EAU, "route inondée ralentie") if not coupees
+    else _pastille(COULEUR_COUPEE, "route inondée coupée", "tirets"),
+    _pastille(COULEUR_ACCESSIBLE, "zone accessible", "point"),
+    _pastille(COULEUR_ISOLEE, "zone isolée", "point"),
+]
+st.markdown(f"<div style='font-size:14px;line-height:2'>{''.join(legende)}</div>",
+            unsafe_allow_html=True)
+
+# ---- 6) Avant / après depuis le centre ---------------------------------------
+reliees = comparaison.dropna(subset=["apres_min"]).nlargest(15, "retard_min")
+if reliees.empty:
+    st.subheader("Plus aucune zone n'est reliée au centre par la route.")
+else:
+    pire = reliees.iloc[0]
+    st.subheader(f"Depuis le centre, {pire['nom']} est la plus retardée : "
+                 f"{_fr(pire['avant_min'], 0)} → {_fr(pire['apres_min'], 0)} min.")
+g1, g2 = st.columns([3, 2])
+with g1:
+    if not reliees.empty:
+        # Haltères avant -> après, triées : le retard se lit à la longueur du trait.
+        ordre = reliees.sort_values("retard_min")
+        fig = go.Figure()
+        for r in ordre.itertuples(index=False):
+            fig.add_trace(go.Scatter(x=[r.avant_min, r.apres_min], y=[r.nom, r.nom],
+                                     mode="lines", line=dict(color="#2c4a57", width=4),
+                                     hoverinfo="skip", showlegend=False))
+        fig.add_trace(go.Scatter(x=ordre["avant_min"], y=ordre["nom"], mode="markers",
+                                 name="avant", marker=dict(color=COULEUR_AVANT, size=10)))
+        fig.add_trace(go.Scatter(x=ordre["apres_min"], y=ordre["nom"], mode="markers+text",
+                                 name="après", marker=dict(color=COULEUR_APRES, size=12),
+                                 text=[f"+{_fr(d)}" for d in ordre["retard_min"]],
+                                 textposition="middle right",
+                                 textfont=dict(color=COULEUR_APRES, size=13)))
+        fig.update_layout(height=max(320, 30 * len(ordre) + 80),
+                          margin=dict(l=10, r=40, t=30, b=40),
+                          xaxis_title="minutes depuis le centre", yaxis_title=None,
+                          legend=dict(orientation="h", y=1.08, x=0),
+                          plot_bgcolor="rgba(0,0,0,0)")
+        fig.update_xaxes(gridcolor="#1f3a46", zeroline=False)
+        st.plotly_chart(fig, width="stretch")
+with g2:
+    isolees = comparaison[comparaison["etat"] == "isolée"]
+    if isolees.empty:
+        st.success("Aucune zone isolée : toutes restent reliées au centre, à l'aller comme "
+                   "au retour.")
+    else:
+        st.markdown(f"**{len(isolees)} zone{'s' if len(isolees) > 1 else ''} "
+                    f"isolée{'s' if len(isolees) > 1 else ''}**")
+        st.dataframe(_lisible(isolees[["zone", "nom", "avant_min"]]), hide_index=True,
+                     width="stretch")
+        st.caption("Ces zones ne sont plus reliées au centre par la route : M3 les exclut des "
+                   "sites, M4 leur envoie une équipe nautique.")
+
+# ---- 7) Tableaux + export ---------------------------------------------------
+st.subheader("Résultats")
+onglets = st.tabs(["Accessibilité", "Avant / après", "Temps", "Chemins", "Vérification PLNE"])
+contenus = [ta["accessibilite"], comparaison, ta["temps"], ta["chemins"],
+            ta["verification_plne"]]
+for onglet, df in zip(onglets, contenus):
+    with onglet:
+        st.dataframe(_lisible(df), width="stretch", hide_index=True)
+with onglets[4]:
+    st.caption("Même plus court chemin résolu par Gurobi sur un sous-graphe autour du chemin "
+               "de Dijkstra (licence limitée à 2000 variables). « Relaxation déjà entière » : avec x "
+               "continu entre 0 et 1, Gurobi trouve déjà une solution entière (matrice "
+               "d'incidence totalement unimodulaire).")
+
+tampon = io.BytesIO()
+with pd.ExcelWriter(tampon, engine="openpyxl") as xl:
+    for nom, df in [("Accessibilité", ta["accessibilite"]), ("Avant-après", comparaison),
+                    ("Temps", ta["temps"]), ("Chemins", ta["chemins"]),
+                    ("Vérification PLNE", ta["verification_plne"])]:
+        _lisible(df).to_excel(xl, sheet_name=nom, index=False)
+    pd.DataFrame({"Indicateur": [KPI_LIBELLES.get(k, k) for k in ka],
+                  "Valeur": list(ka.values())}).to_excel(xl, sheet_name="Indicateurs",
+                                                         index=False)
+st.download_button("Exporter (Excel)", tampon.getvalue(), "m8_resultats.xlsx",
+                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

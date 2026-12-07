@@ -1,0 +1,240 @@
+"""Orchestrateur : enchaîne les 8 modules dans l'ordre du plan.
+
+    M1 -> M8 -> M2 -> M3 -> M4 -> M6 -> M5 -> M7
+
+Utilisation :
+    from core.pipeline import run_pipeline, resume
+    resultats = run_pipeline(gouvernorat="Tunis", params={"m3": {"T_max_min": 20}})
+    resume(resultats)            # un tableau : module, statut, objectif, temps, erreur
+
+En ligne de commande : python -m core.pipeline [gouvernorat]
+
+Règles :
+- Chaque module reçoit upstream sous deux formes à la fois :
+  rangé par module (upstream["m1"]["budgets"]) et à plat (upstream["budgets"]).
+  Les deux marchent parce que chaque nom de sortie est unique dans
+  core/contracts.py (M2 lit la forme à plat, M3 et M5 acceptent les deux).
+- Un module vide, ou qui plante, ne bloque pas la chaîne : son statut devient
+  "non_implemente" ou "erreur" (avec le message), et les modules suivants
+  tournent sans ses sorties.
+- Pas de mocks ici : ceux de data/mocks/ utilisent les identifiants de la
+  petite ville fictive (N01, Z01), qui n'existent pas dans data/base/.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Callable, Optional, Union
+
+import pandas as pd
+
+from core.loader import load_directory
+
+RACINE = Path(__file__).resolve().parents[1]
+BASE = RACINE / "data" / "base"
+MOCKS = RACINE / "data" / "mocks"
+
+ORDRE = ["m1", "m8", "m2", "m3", "m4", "m6", "m5", "m7"]
+
+MODULES = {
+    "m1": "modules.m1_budget.model",
+    "m2": "modules.m2_capteurs.model",
+    "m3": "modules.m3_bases.model",
+    "m4": "modules.m4_ordonnancement.model",
+    "m5": "modules.m5_tournees.model",
+    "m6": "modules.m6_energie.model",
+    "m7": "modules.m7_recharge.model",
+    "m8": "modules.m8_evacuation.model",
+}
+
+# Un solveur = la fonction solve d'un module, None si model.py n'en a pas encore,
+# ou l'exception levée à l'import si model.py ne se charge pas.
+Solveur = Union[Callable[[dict, dict, dict], dict], Exception, None]
+
+
+# --------------------------------------------------------------------------- #
+# Données et paramètres
+# --------------------------------------------------------------------------- #
+def _json(chemin: Path) -> dict:
+    return json.loads(chemin.read_text(encoding="utf-8"))
+
+
+def charger_donnees(gouvernorat: str = "Tunis") -> dict:
+    """Tables communes de la ville, chargées une seule fois pour toute la chaîne.
+
+    - nodes   : zones et sites du gouvernorat (filtre de core/loader.py).
+    - roads   : réseau routier COMPLET. Le filtrer par gouvernorat découpe le
+                graphe (voir modules/m3_bases/temps.py).
+    - projets : projets de préparation de M1 (pas encore d'équivalent dans
+                data/base/, donc pris dans data/mocks/).
+    """
+    return {
+        "nodes": load_directory(BASE, gouvernorat=gouvernorat)["nodes"],
+        "roads": pd.read_csv(BASE / "roads.csv"),
+        "projets": pd.read_csv(MOCKS / "m1_projets.csv"),
+    }
+
+
+def params_par_defaut() -> dict:
+    """Paramètres de chaque module. Un scénario n'écrase que ce qu'il précise."""
+    return {
+        "m1": _json(MOCKS / "m1_budget.json"),
+        "m8": {},
+        "m2": _json(MOCKS / "m2_params.json"),
+        # 30 min sur les données réelles, comme la page Bases (15 min = ville fictive).
+        "m3": {"T_max_min": 30.0},
+        "m4": {},
+        "m6": {},
+        # base et points sont choisis par _preparer_m5 s'ils ne sont pas donnés.
+        "m5": {"vehicule": "V1", "capacite_t": 35.0, "kwh_par_km": 1.2},
+        "m7": {},
+    }
+
+
+def _fusionner_params(params: Optional[dict]) -> dict:
+    p = params_par_defaut()
+    for module, valeurs in (params or {}).items():
+        p[module] = {**p.get(module, {}), **valeurs}
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# Préparations propres à un module
+# --------------------------------------------------------------------------- #
+def _preparer_m5(data: dict, upstream: dict, params: dict) -> tuple[dict, dict]:
+    """M5 a besoin de distances, d'une base et d'une liste de points.
+
+    Provisoire, en attendant la version à plusieurs véhicules : la base est la
+    première base ouverte par M3, et les points sont les zones que M3 lui
+    affecte, des plus petites demandes aux plus grandes, tant que la capacité
+    du véhicule le permet (10 points au plus).
+    """
+    temps = upstream.get("temps")
+    if temps is None or "distance_km" not in temps.columns:
+        raise ValueError("M5 : il faut les distances de M8 (sortie temps, colonne distance_km).")
+    bases, affectation = upstream.get("bases"), upstream.get("affectation")
+    if bases is None or affectation is None or bases.empty:
+        raise ValueError("M5 : il faut les bases ouvertes et l'affectation de M3.")
+
+    p = dict(params)
+    p.setdefault("base", bases["base"].iloc[0])
+    if "points" not in p:
+        nodes = data["nodes"]
+        zones_base = affectation.loc[affectation["base"] == p["base"], "zone"]
+        candidates = nodes[(nodes["type"] == "zone") & nodes["zone"].isin(zones_base)]
+        # Seulement les zones où le camion peut aller ET d'où il peut revenir :
+        # en crue centennale, une zone affectée peut être coupée de sa base.
+        depot = nodes.loc[(nodes["type"] == "site") & (nodes["site"] == p["base"]), "node"]
+        if len(depot) == 1:
+            paires = set(zip(temps["origine"], temps["destination"]))
+            d = depot.iloc[0]
+            candidates = candidates[[(d, n) in paires and (n, d) in paires
+                                     for n in candidates["node"]]]
+        points, charge = [], 0.0
+        for node, demande in candidates.sort_values("demande_vivres_t")[
+                ["node", "demande_vivres_t"]].itertuples(index=False):
+            if charge + demande <= p["capacite_t"] and len(points) < 10:
+                points.append(node)
+                charge += demande
+        if not points:
+            raise ValueError(f"M5 : aucune zone de la base {p['base']} ne tient dans "
+                             f"la capacité du véhicule ({p['capacite_t']} t).")
+        p["points"] = points
+
+    return {**data, "distances": temps[["origine", "destination", "distance_km"]]}, p
+
+
+PREPARATIONS = {"m5": _preparer_m5}
+
+
+# --------------------------------------------------------------------------- #
+# Exécution
+# --------------------------------------------------------------------------- #
+def _charger_solveur(chemin: str) -> Solveur:
+    try:
+        module = importlib.import_module(chemin)
+    except Exception as erreur:  # un model.py cassé ne doit pas bloquer les autres
+        return erreur
+    return getattr(module, "solve", None)
+
+
+def charger_solveurs() -> dict[str, Solveur]:
+    return {m: _charger_solveur(chemin) for m, chemin in MODULES.items()}
+
+
+def _echec(statut: str, message: str, debut: float) -> dict:
+    return {"status": statut, "objective": None, "tables": {}, "kpis": {}, "outputs": {},
+            "temps_s": round(time.perf_counter() - debut, 3), "erreur": message}
+
+
+def _executer(module: str, solve: Solveur, data: dict, upstream: dict, params: dict) -> dict:
+    debut = time.perf_counter()
+    if solve is None:
+        return _echec("non_implemente", f"{module} : model.py ne définit pas encore solve().", debut)
+    if isinstance(solve, Exception):
+        return _echec("erreur", f"{module} : import impossible ({type(solve).__name__}: {solve})",
+                      debut)
+    try:
+        d, p = data, params
+        if module in PREPARATIONS:
+            d, p = PREPARATIONS[module](data, upstream, params)
+        resultat = dict(solve(d, dict(upstream), p))
+    except Exception as erreur:
+        return _echec("erreur", f"{type(erreur).__name__}: {erreur}", debut)
+    resultat["temps_s"] = round(time.perf_counter() - debut, 3)
+    resultat["erreur"] = None
+    return resultat
+
+
+def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
+                 gouvernorat: str = "Tunis",
+                 solveurs: Optional[dict[str, Solveur]] = None) -> dict[str, dict]:
+    """Exécute la chaîne complète et renvoie {"m1": résultat, "m8": résultat, ...}.
+
+    Args:
+        data: tables communes ; chargées avec charger_donnees(gouvernorat) si absent.
+        params: {"m3": {"T_max_min": 20}, ...} ; complète params_par_defaut().
+        gouvernorat: utilisé seulement si data n'est pas fourni.
+        solveurs: pour les tests, remplace les vraies fonctions solve.
+
+    Chaque résultat est un ModuleResult (core/contracts.py) avec en plus
+    "temps_s" (durée en secondes) et "erreur" (message, ou None).
+    """
+    data = charger_donnees(gouvernorat) if data is None else data
+    p = _fusionner_params(params)
+    solveurs = charger_solveurs() if solveurs is None else solveurs
+
+    upstream: dict = {}
+    resultats: dict[str, dict] = {}
+    for module in ORDRE:
+        res = _executer(module, solveurs.get(module), data, upstream, p.get(module, {}))
+        resultats[module] = res
+        sorties = res.get("outputs") or {}
+        if not sorties:
+            continue
+        upstream[module] = sorties
+        for nom, valeur in sorties.items():
+            if nom in upstream:
+                raise RuntimeError(f"La sortie '{nom}' de {module} existe déjà dans upstream : "
+                                   "les noms de sortie doivent être uniques (core/contracts.py).")
+            upstream[nom] = valeur
+    return resultats
+
+
+def resume(resultats: dict[str, dict]) -> pd.DataFrame:
+    """Une ligne par module, dans l'ordre d'exécution (pour l'accueil et le tableau de bord)."""
+    return pd.DataFrame([
+        {"module": m, "statut": r["status"], "objectif": r.get("objective"),
+         "temps_s": r.get("temps_s"), "erreur": r.get("erreur")}
+        for m, r in resultats.items()
+    ])
+
+
+if __name__ == "__main__":
+    gouv = sys.argv[1] if len(sys.argv) > 1 else "Tunis"
+    with pd.option_context("display.max_colwidth", 90, "display.width", 200):
+        print(resume(run_pipeline(gouvernorat=gouv)).to_string(index=False))

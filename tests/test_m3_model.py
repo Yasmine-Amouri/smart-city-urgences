@@ -40,7 +40,7 @@ def _temps(upstream, nodes):
     """{(zone, site): minutes} reconstruit depuis le mock M8."""
     vers_id = dict(zip(nodes["node"], nodes["zone"].where(nodes["type"] == "zone", nodes["site"])))
     t = {}
-    for o, d, m in upstream["temps"].itertuples(index=False):
+    for o, d, m in upstream["temps"][["origine", "destination", "temps_min"]].itertuples(index=False):
         t[vers_id[o], vers_id[d]] = m
     return t
 

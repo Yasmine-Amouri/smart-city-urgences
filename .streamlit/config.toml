@@ -1,0 +1,24 @@
+# Thème commun à toutes les pages (Streamlit lit ce fichier au lancement).
+# Idée : une carte d'état-major, version de nuit — fond bleu nuit, bleu « mer »
+# pour l'eau et les commandes, magenta réservé à ce qui compte (itinéraire).
+
+[theme]
+base = "dark"
+backgroundColor = "#0d1c24"
+secondaryBackgroundColor = "#142a34"
+textColor = "#e4edef"
+primaryColor = "#3fa9d4"
+linkColor = "#6cc3e6"
+borderColor = "#25414d"
+dataframeHeaderBackgroundColor = "#142a34"
+showWidgetBorder = true
+baseRadius = "small"
+font = "Overpass:https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap"
+headingFont = "Overpass:https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap"
+headingFontWeights = [800, 700, 600, 600, 600, 600]
+codeFont = "monospace"
+chartCategoricalColors = ["#3fa9d4", "#ff4fa3", "#e08a4a", "#7cc49a", "#a99be0", "#e6c14f", "#9aabb2"]
+redColor = "#ff6b6b"
+greenColor = "#5cc08a"
+blueColor = "#3fa9d4"
+orangeColor = "#e08a4a"

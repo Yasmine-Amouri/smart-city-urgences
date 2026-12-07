@@ -1,3 +1,65 @@
+# Smart City — Gestion des urgences
+
+Application Streamlit pour préparer une ville aux inondations et coordonner les secours.
+Les modèles d’optimisation utilisent Python et Gurobi.
+
+## Installation et lancement
+
+Le projet utilise Python 3.11 comme environnement de référence. Depuis un terminal
+Linux ou macOS, clonez le dépôt et lancez les commandes suivantes.
+
+```bash
+git clone https://github.com/Yasmine-Amouri/smart-city-urgences.git
+cd smart-city-urgences
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/check_gurobi.py
+python -m pytest -q
+python -m streamlit run app/Home.py
+```
+
+Sous Windows, créez l’environnement avec `py -3.11 -m venv .venv`, puis
+utilisez `.\.venv\Scripts\python.exe` pour les commandes Python du bloc.
+
+Sur l’accueil Streamlit, ouvrez **M5 — Calculer une tournée de ravitaillement**.
+Le cas fictif par défaut livre **29,0 t** depuis S02 sur **58,5 km**, pour
+**70,2 kWh** avec le camion et le taux de consommation du test.
+Pour exécuter uniquement les tests de M5, lancez `python -m pytest -q tests/test_m5_model.py`.
+
+## Vérification Gurobi
+
+`python scripts/check_gurobi.py` vérifie que Gurobi résout un petit programme
+linéaire, puis essaie un modèle de **2 001 variables continues**. Le mode par
+défaut accepte la licence limitée fournie avec `gurobipy` si le petit modèle
+fonctionne. Pour vérifier une machine qui doit exécuter des modèles plus grands,
+utilisez le mode strict avant la démonstration.
+
+```bash
+python scripts/check_gurobi.py --require-large
+```
+
+| Code de sortie | Résultat |
+| --- | --- |
+| `0` | Le niveau demandé est utilisable. Le mode par défaut peut réussir avec une licence limitée. |
+| `1` | L’import de `gurobipy`, le démarrage de Gurobi ou une résolution de contrôle a échoué. |
+| `2` | Gurobi a refusé le modèle de 2 001 variables pour cause de taille en mode `--require-large`. |
+
+La licence académique est gratuite pour les étudiants admissibles. Suivez le
+guide Gurobi pour l’obtenir et la configurer, puis relancez le contrôle. Les
+licences Named-User et WLS ont des modalités de connexion différentes.
+[Licence académique Gurobi](https://support.gurobi.com/hc/en-us/articles/360040541251-How-do-I-obtain-a-free-academic-license)
+· [Limites de taille Gurobi](https://support.gurobi.com/hc/en-us/articles/360051597492-How-do-I-resolve-a-Model-too-large-for-size-limited-Gurobi-license-error)
+
+## Données et résultats
+
+| Emplacement | Contenu |
+| --- | --- |
+| [`data/mocks/`](data/mocks/) | CSV et JSON de la ville fictive, utilisés par les tests et la page M5. Les nœuds donnent les identifiants et coordonnées. Les routes donnent les distances en km, les temps en minutes et les indicateurs de sens et d’inondation. |
+| [`data/base/`](data/base/) | CSV du réseau tunisien. Le chargeur peut sélectionner un gouvernorat avec jusqu’à 40 zones et 8 sites candidats. |
+| [`core/contracts.py`](core/contracts.py) | Colonnes et unités des tables échangées entre modules. |
+| [`report/`](report/) | Formulations, hypothèses et résultats par module. |
+
 # M1 — Allocation du budget de préparation
 
 ## Objectif

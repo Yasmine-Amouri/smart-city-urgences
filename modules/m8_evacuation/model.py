@@ -1,0 +1,153 @@
+"""M8 — Théorie des graphes : réseau routier inondé.
+
+Rôle : représenter la ville comme un graphe et en tirer ce dont les autres
+modules ont besoin, malgré les routes inondées :
+- temps   : temps (et distance) de trajet entre chaque paire de lieux
+            sélectionnés -> M3, M4, M5, M7 ;
+- chemins : itinéraire correspondant (nœuds séparés par ">") -> cartes ;
+- isolees : zones coupées du centre de commandement -> M3, M4.
+
+Méthodes : Dijkstra (dijkstra.py) et BFS (bfs.py), codés à la main.
+Vérification : le même plus court chemin écrit en PLNE et résolu par Gurobi
+(plne.py) sur quelques paires ; tableau tables["verification_plne"].
+
+Zone isolée : une équipe doit pouvoir y ALLER depuis le centre et en REVENIR.
+On fait donc deux BFS depuis le centre, sur le graphe (zones atteignables) et
+sur le graphe inversé (zones qui peuvent rejoindre le centre). Une zone est
+isolée si elle manque à l'un des deux. Avec des routes toutes à double sens
+les deux BFS donnent le même résultat, mais la définition reste juste si un
+fichier importé contient des routes à sens unique.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pandas as pd
+
+from core.contracts import ModuleResult, check_outputs
+from core.loader import validate_columns
+from modules.m8_evacuation.bfs import bfs
+from modules.m8_evacuation.dijkstra import dijkstra, reconstruire_chemin
+from modules.m8_evacuation.graphe import construire_graphe, inverser, nombre_arcs
+from modules.m8_evacuation.plne import COLONNES as COLONNES_PLNE
+from modules.m8_evacuation.plne import comparer_avec_dijkstra
+
+PARAMS_DEFAUT = {
+    "facteur_inondation": 1.5,  # crue moyenne (S0) : temps d'un arc inondé × 1,5
+    "routes_coupees": False,    # crue centennale (S1) : arcs inondés supprimés
+    "centre_node": None,        # None => zone la plus peuplée de la sélection (comme M3)
+    "paires_plne": 3,           # vérification Gurobi : centre -> les N zones les plus loin (0 = non)
+}
+
+
+def _verifier_plne(graphe, centre: str, df_temps: pd.DataFrame, n: int):
+    """Compare Dijkstra et la PLNE (plne.py) sur les n trajets les plus longs depuis le centre.
+
+    Ne fait jamais échouer M8 : sans Gurobi, le tableau est vide et le KPI
+    explique pourquoi.
+    """
+    vide = pd.DataFrame(columns=COLONNES_PLNE)
+    if n <= 0:
+        return vide, "non demandée"
+    depuis = df_temps[df_temps["origine"] == centre].nlargest(n, "temps_min")
+    try:
+        comp = comparer_avec_dijkstra(graphe, list(zip(depuis["origine"], depuis["destination"])))
+    except Exception as erreur:  # pas de gurobipy, licence absente…
+        return vide, f"indisponible ({type(erreur).__name__}: {erreur})"
+    if comp.empty:
+        return comp, "aucune paire reliée"
+    ok = bool(comp["identiques"].all()) and bool(comp["relaxation_entiere"].all())
+    return comp, "OK : mêmes temps, relaxation entière" if ok else "ÉCART : voir le tableau"
+
+
+def _centre(zones: pd.DataFrame, centre_node) -> str:
+    if centre_node is not None:
+        return centre_node
+    if zones.empty:
+        raise ValueError("M8 : aucune zone dans data['nodes'] pour placer le centre.")
+    return zones.sort_values("population", ascending=False)["node"].iloc[0]
+
+
+def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
+    """Temps de trajet, chemins et zones isolées sur le graphe routier inondé.
+
+    Args:
+        data: "nodes" (lieux sélectionnés, ex. un gouvernorat) et "roads"
+            (réseau routier COMPLET : le filtrer découpe le graphe).
+        upstream: non utilisé (M8 tourne juste après M1).
+        params: voir PARAMS_DEFAUT.
+    """
+    del upstream
+    debut = time.perf_counter()
+    p = {**PARAMS_DEFAUT, **(params or {})}
+
+    nodes, roads = data["nodes"], data["roads"]
+    validate_columns(nodes, ["node", "nom", "type", "zone", "population"], "nodes")
+    validate_columns(roads, ["origine", "destination", "temps_min", "distance_km"], "roads")
+
+    graphe = construire_graphe(roads, p["facteur_inondation"], p["routes_coupees"])
+    selection = [n for n in nodes["node"] if n in graphe]
+
+    # ---- Plus courts chemins (Dijkstra depuis chaque lieu sélectionné) ------
+    lignes_temps, lignes_chemins = [], []
+    for origine in selection:
+        temps, km, pred = dijkstra(graphe, origine)
+        for destination in selection:
+            if destination == origine or destination not in temps:
+                continue  # paire absente = pas de route
+            lignes_temps.append((origine, destination, temps[destination], km[destination]))
+            lignes_chemins.append((origine, destination,
+                                   ">".join(reconstruire_chemin(pred, destination))))
+    df_temps = pd.DataFrame(lignes_temps,
+                            columns=["origine", "destination", "temps_min", "distance_km"])
+    df_chemins = pd.DataFrame(lignes_chemins, columns=["origine", "destination", "chemin"])
+
+    # ---- Connexité (BFS aller depuis le centre + BFS retour vers le centre) --
+    zones = nodes[nodes["type"] == "zone"]
+    centre = _centre(zones, p["centre_node"])
+    if centre not in graphe:
+        raise ValueError(f"M8 : le centre {centre} n'est relié à aucune route.")
+    aller = bfs(graphe, centre)
+    retour = bfs(inverser(graphe), centre)
+    df_acces = pd.DataFrame({
+        "zone": zones["zone"].to_numpy(),
+        "node": zones["node"].to_numpy(),
+        "nom": zones["nom"].to_numpy(),
+        "atteignable_depuis_centre": zones["node"].isin(aller).to_numpy(),
+        "peut_rejoindre_centre": zones["node"].isin(retour).to_numpy(),
+    })
+    df_acces["isolee"] = ~(df_acces["atteignable_depuis_centre"]
+                           & df_acces["peut_rejoindre_centre"])
+    df_isolees = df_acces.loc[df_acces["isolee"], ["zone"]].reset_index(drop=True)
+
+    outputs = {"temps": df_temps, "chemins": df_chemins, "isolees": df_isolees}
+    check_outputs("m8", outputs)
+
+    # ---- Vérification de Dijkstra par la PLNE (Gurobi) ----------------------
+    df_plne, verif_plne = _verifier_plne(graphe, centre, df_temps, int(p["paires_plne"]))
+
+    inondees = int((roads["inondee"] == 1).sum()) if "inondee" in roads.columns else 0
+    kpis = {
+        "centre_node": centre,
+        "nb_noeuds_graphe": len(graphe),
+        "nb_arcs_graphe": nombre_arcs(graphe),
+        "nb_routes_inondees": inondees,
+        "traitement_inondation": "coupées" if p["routes_coupees"]
+        else f"ralenties × {p['facteur_inondation']}",
+        "nb_lieux_selectionnes": len(selection),
+        "nb_paires_reliees": len(df_temps),
+        "nb_zones_isolees": len(df_isolees),
+        "temps_moyen_min": float(df_temps["temps_min"].mean()) if len(df_temps) else None,
+        "temps_max_min": float(df_temps["temps_min"].max()) if len(df_temps) else None,
+        "verification_plne": verif_plne,
+        "temps_calcul_s": round(time.perf_counter() - debut, 3),
+    }
+    return {
+        "status": "optimal",  # Dijkstra donne la solution exacte
+        "objective": None,    # pas de fonction objectif unique : un problème par paire
+        "tables": {"temps": df_temps, "chemins": df_chemins, "accessibilite": df_acces,
+                   "verification_plne": df_plne},
+        "kpis": kpis,
+        "outputs": outputs,
+    }
