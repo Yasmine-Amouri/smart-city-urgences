@@ -209,3 +209,39 @@ def test_sans_nodes_reseau_m8_tourne_quand_meme(tunis):
     res = solve(data, {}, {"risque_coupure": 10, "paires_plne": 0})
     assert res["status"] == "optimal"
     assert res["kpis"]["nb_routes_coupees"] <= 484
+
+
+# --------------------------------------------------------------------------- #
+# Évacuation : chaque zone vers l'abri (site) le plus proche
+# --------------------------------------------------------------------------- #
+def test_abri_le_plus_proche_exemple():
+    # Sur l'exemple : B et D deviennent des sites (abris). Depuis C : B = 2, D = 7 → B.
+    nodes = _noeuds_exemple()
+    nodes.loc[nodes["node"].isin(["B", "D"]), "type"] = "site"
+    nodes["site"] = nodes["node"].map({"B": "SB", "D": "SD"})
+    res = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                {"facteur_inondation": 1.0, "paires_plne": 0})
+    abris = res["tables"]["abris"].set_index("node")
+    assert abris.at["C", "abri"] == "SB" and abris.at["C", "temps_min"] == 2
+    assert abris.at["A", "abri"] == "SB" and abris.at["A", "chemin"] == "A>C>B"
+    assert pd.isna(abris.at["E", "abri"])  # E ne peut aller nulle part (sens unique)
+    assert res["kpis"]["nb_zones_sans_abri"] == 1
+    # Avec un seul abri autorisé (SD), A doit y aller
+    seul = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                 {"facteur_inondation": 1.0, "paires_plne": 0, "abris": ["SD"]})
+    assert seul["tables"]["abris"].set_index("node").at["A", "abri"] == "SD"
+
+
+def test_abris_tunis_s0_et_s1(tunis):
+    s0 = solve(tunis, {}, {"paires_plne": 0})
+    s1 = solve(tunis, {}, {"risque_coupure": 10, "facteur_inondation": 2.0, "paires_plne": 0})
+    assert s0["kpis"]["nb_zones_sans_abri"] == 0
+    # en S1 proposé, les zones isolées sont exactement celles sans abri
+    assert s1["kpis"]["nb_zones_sans_abri"] == s1["kpis"]["nb_zones_isolees"] == 12
+    assert s1["kpis"]["temps_moyen_abri_min"] > s0["kpis"]["temps_moyen_abri_min"]
+    # l'abri choisi est bien le plus rapide parmi les sites de Tunis
+    t = s0["outputs"]["temps"]
+    sites = set(tunis["nodes"].loc[tunis["nodes"]["type"] == "site", "node"])
+    for ligne in s0["tables"]["abris"].head(10).itertuples(index=False):
+        depuis = t[(t["origine"] == ligne.node) & t["destination"].isin(sites)]
+        assert ligne.temps_min == pytest.approx(depuis["temps_min"].min())

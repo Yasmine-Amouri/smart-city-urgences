@@ -25,6 +25,7 @@ COULEUR_EAU = "#3fa9d4"     # route inondée ralentie
 COULEUR_COUPEE = "#e08a4a"  # route inondée coupée (le rouge est réservé aux zones isolées)
 COULEUR_ROUTE = "#5d7480"
 COULEUR_SITE = "#e4edef"
+COULEUR_ABRI = "#e6c14f"    # évacuation zone -> abri le plus proche
 MARGE_DEG = 0.05  # routes dessinées autour de la sélection (~5 km)
 
 # Fond gris foncé sans clé d'API (CartoDB en demande une) : les données ressortent.
@@ -54,7 +55,8 @@ def carte_evacuation(pos: dict, selection: pd.DataFrame, roads: pd.DataFrame,
                      accessibilite: pd.DataFrame, centre: str,
                      routes_coupees: Union[bool, pd.Series],
                      chemin_apres: Optional[list] = None, chemin_avant: Optional[list] = None,
-                     afficher_routes: bool = True) -> folium.Map:
+                     afficher_routes: bool = True,
+                     chemins_abris: Optional[list] = None) -> folium.Map:
     """Carte du réseau inondé.
 
     Args:
@@ -67,6 +69,7 @@ def carte_evacuation(pos: dict, selection: pd.DataFrame, roads: pd.DataFrame,
             ou un masque booléen aligné sur roads (graphe.routes_a_couper), pour
             montrer à la fois des routes coupées et des routes ralenties.
         chemin_apres / chemin_avant: listes de nœuds du trajet choisi.
+        chemins_abris: listes de nœuds, une par zone, vers son abri le plus proche.
     """
     lats = [pos[n][0] for n in selection["node"] if n in pos]
     lons = [pos[n][1] for n in selection["node"] if n in pos]
@@ -109,6 +112,16 @@ def carte_evacuation(pos: dict, selection: pd.DataFrame, roads: pd.DataFrame,
         normales.add_to(carte)
         ralenties.add_to(carte)
         coupees.add_to(carte)
+
+    # ---- Évacuation de chaque zone vers son abri ------------------------------
+    if chemins_abris:
+        groupe = folium.FeatureGroup(name="Évacuation vers les abris", show=True)
+        for chemin in chemins_abris:
+            points = [pos[n] for n in chemin if n in pos]
+            if len(points) > 1:
+                folium.PolyLine(points, color=COULEUR_ABRI, weight=3, opacity=0.85,
+                                tooltip=f"{chemin[0]} → abri {chemin[-1]}").add_to(groupe)
+        groupe.add_to(carte)
 
     # ---- Trajet choisi -------------------------------------------------------
     for chemin, nom, couleur, style in [

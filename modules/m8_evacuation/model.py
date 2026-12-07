@@ -5,7 +5,9 @@ modules ont besoin, malgré les routes inondées :
 - temps   : temps (et distance) de trajet entre chaque paire de lieux
             sélectionnés -> M3, M4, M5, M7 ;
 - chemins : itinéraire correspondant (nœuds séparés par ">") -> cartes ;
-- isolees : zones coupées du centre de commandement -> M3, M4.
+- isolees : zones coupées du centre de commandement -> M3, M4 ;
+- tables["abris"] : itinéraire de chaque zone vers l'abri le plus proche (carte, KPI
+            « temps d'accès aux abris » des scénarios).
 
 Méthodes : Dijkstra (dijkstra.py) et BFS (bfs.py), codés à la main.
 Vérification : le même plus court chemin écrit en PLNE et résolu par Gurobi
@@ -41,7 +43,37 @@ PARAMS_DEFAUT = {
     "paires_plne": 3,           # vérification Gurobi : centre -> les N zones les plus loin (0 = non)
     "risque_coupure": None,     # ex. 10 : seules les routes inondées entre deux lieux de
                                 # risque >= 10 sont coupées, les autres ralenties (proposition S1)
+    "abris": None,              # identifiants de sites servant d'abri ; None = tous les sites
 }
+
+COLONNES_ABRIS = ["zone", "node", "nom", "abri", "abri_node", "abri_nom", "temps_min",
+                  "distance_km", "chemin"]
+
+
+def _abris(nodes: pd.DataFrame, df_temps: pd.DataFrame, df_chemins: pd.DataFrame,
+           abris) -> pd.DataFrame:
+    """Pour chaque zone, l'abri le plus rapide à rejoindre (sens zone -> abri : on évacue).
+
+    Les données n'ont pas de type « abri » : par défaut, tous les sites candidats
+    (hôpitaux, centres de santé, casernes…) servent d'abri. Une zone sans aucun
+    abri atteignable garde abri = None.
+    """
+    zones = nodes[nodes["type"] == "zone"][["zone", "node", "nom"]]
+    sites = nodes[nodes["type"] == "site"]
+    if "site" not in sites.columns:  # fichier sans sites : aucune zone n'a d'abri
+        sites = sites.assign(site=pd.Series(dtype=object))
+    if abris is not None:
+        sites = sites[sites["site"].isin(abris)]
+    vers_site = dict(zip(sites["node"], sites["site"]))
+    noms = dict(zip(sites["node"], sites["nom"]))
+
+    t = df_temps[df_temps["origine"].isin(zones["node"]) & df_temps["destination"].isin(vers_site)]
+    plus_proche = t.loc[t.groupby("origine")["temps_min"].idxmin()] if len(t) else t
+    plus_proche = plus_proche.merge(df_chemins, on=["origine", "destination"], how="left")
+    plus_proche = plus_proche.rename(columns={"origine": "node", "destination": "abri_node"})
+    plus_proche["abri"] = plus_proche["abri_node"].map(vers_site)
+    plus_proche["abri_nom"] = plus_proche["abri_node"].map(noms)
+    return zones.merge(plus_proche, on="node", how="left")[COLONNES_ABRIS].reset_index(drop=True)
 
 
 def _verifier_plne(graphe, centre: str, df_temps: pd.DataFrame, n: int):
@@ -144,6 +176,10 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
     outputs = {"temps": df_temps, "chemins": df_chemins, "isolees": df_isolees}
     check_outputs("m8", outputs)
 
+    # ---- Évacuation : chaque zone vers l'abri le plus proche -----------------
+    df_abris = _abris(nodes, df_temps, df_chemins, p["abris"])
+    t_abri = df_abris["temps_min"].dropna()
+
     # ---- Vérification de Dijkstra par la PLNE (Gurobi) ----------------------
     df_plne, verif_plne = _verifier_plne(graphe, centre, df_temps, int(p["paires_plne"]))
 
@@ -160,6 +196,9 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
         "nb_zones_isolees": len(df_isolees),
         "temps_moyen_min": float(df_temps["temps_min"].mean()) if len(df_temps) else None,
         "temps_max_min": float(df_temps["temps_min"].max()) if len(df_temps) else None,
+        "temps_moyen_abri_min": float(t_abri.mean()) if len(t_abri) else None,
+        "temps_max_abri_min": float(t_abri.max()) if len(t_abri) else None,
+        "nb_zones_sans_abri": int(df_abris["abri"].isna().sum()),
         "verification_plne": verif_plne,
         "temps_calcul_s": round(time.perf_counter() - debut, 3),
     }
@@ -167,6 +206,7 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
         "status": "optimal",  # Dijkstra donne la solution exacte
         "objective": None,    # pas de fonction objectif unique : un problème par paire
         "tables": {"temps": df_temps, "chemins": df_chemins, "accessibilite": df_acces,
+                   "abris": df_abris,
                    "verification_plne": df_plne},
         "kpis": kpis,
         "outputs": outputs,
