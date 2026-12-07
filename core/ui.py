@@ -29,6 +29,7 @@ from typing import Iterable, Optional, Sequence, Union
 
 import pandas as pd
 import streamlit as st
+from streamlit.errors import StreamlitAPIException
 
 from core.loader import load_file, validate_columns
 
@@ -101,8 +102,14 @@ def navigation(titre: str = "Modules") -> None:
     """Liens vers les pages existantes, dans l'ordre de la chaîne (barre latérale)."""
     with st.sidebar.expander(titre, expanded=False):
         for chemin, libelle, _ in PAGES:
-            if _page_existe(chemin):
+            if not _page_existe(chemin):
+                continue
+            try:
                 st.page_link(chemin, label=libelle)
+            except StreamlitAPIException:
+                # Page lancée seule (streamlit run app/pages/x.py, ou AppTest) :
+                # les autres pages ne sont pas enregistrées, on n'affiche pas le lien.
+                return
 
 
 def importer_table(libelle: str, defaut: Optional[Union[str, Path]], cle: str,
