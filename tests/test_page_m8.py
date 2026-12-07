@@ -64,3 +64,10 @@ def test_carte_sans_coordonnees():
     with pytest.raises(ValueError):
         carte_evacuation({}, pd.DataFrame({"node": ["X"]}), pd.DataFrame(),
                          pd.DataFrame(columns=["node", "isolee"]), "X", False)
+
+
+def test_page_vue_abris():
+    at = _page()
+    at.radio[1].set_value("Évacuation de chaque zone vers son abri").run()
+    assert not at.exception, at.exception
+    assert any("abri" in h.value for h in at.subheader)

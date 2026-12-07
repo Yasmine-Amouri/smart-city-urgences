@@ -22,7 +22,8 @@ if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
 from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
-from modules.m8_evacuation.carte import (COULEUR_ACCESSIBLE, COULEUR_APRES,  # noqa: E402
+from modules.m8_evacuation.carte import (COULEUR_ABRI, COULEUR_ACCESSIBLE,  # noqa: E402
+                                         COULEUR_APRES,
                                          COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
                                          COULEUR_ISOLEE, carte_evacuation, positions)
 from modules.m8_evacuation.graphe import routes_a_couper  # noqa: E402
@@ -106,7 +107,8 @@ LIBELLES = {
     "temps_relaxation_min": "Relaxation linéaire (min)",
     "relaxation_entiere": "Relaxation déjà entière", "identiques": "Mêmes temps",
     "nb_arcs_sous_graphe": "Arcs du sous-graphe", "calcul_dijkstra_s": "Calcul Dijkstra (s)",
-    "calcul_plne_s": "Calcul Gurobi (s)",
+    "calcul_plne_s": "Calcul Gurobi (s)", "abri": "Abri", "abri_node": "Nœud de l'abri",
+    "abri_nom": "Nom de l'abri",
 }
 KPI_LIBELLES = {
     "centre_node": "Centre de commandement", "nb_noeuds_graphe": "Nœuds du graphe",
@@ -115,7 +117,10 @@ KPI_LIBELLES = {
     "nb_lieux_selectionnes": "Lieux sélectionnés", "nb_paires_reliees": "Trajets possibles",
     "nb_zones_isolees": "Zones isolées", "temps_moyen_min": "Temps moyen (min)",
     "temps_max_min": "Temps maximal (min)", "verification_plne": "Contrôle par Gurobi",
-    "temps_calcul_s": "Temps de calcul (s)",
+    "temps_calcul_s": "Temps de calcul (s)", "nb_routes_coupees": "Routes coupées",
+    "temps_moyen_abri_min": "Temps moyen jusqu'à l'abri (min)",
+    "temps_max_abri_min": "Temps maximal jusqu'à l'abri (min)",
+    "nb_zones_sans_abri": "Zones sans abri accessible",
 }
 
 
@@ -269,11 +274,15 @@ else:
 
 risques = dict(zip(tous["node"], tous["risque"]))
 masque_coupees = routes_a_couper(roads, toutes_coupees, risques, coupure)
+vue = st.radio("Sur la carte", ["Trajet choisi", "Évacuation de chaque zone vers son abri"],
+               horizontal=True)
+vue_abris = vue != "Trajet choisi"
+chemins_abris = [c.split(">") for c in ta["abris"]["chemin"].dropna()] if vue_abris else None
 carte = carte_evacuation(positions(tous), selection, roads, ta["accessibilite"],
                          ka["centre_node"], masque_coupees,
-                         chemin_apres=trajet_a[2] if trajet_a else None,
-                         chemin_avant=trajet_v[2] if trajet_v else None,
-                         afficher_routes=afficher_routes)
+                         chemin_apres=trajet_a[2] if trajet_a and not vue_abris else None,
+                         chemin_avant=trajet_v[2] if trajet_v and not vue_abris else None,
+                         afficher_routes=afficher_routes, chemins_abris=chemins_abris)
 st_folium(carte, height=560, use_container_width=True, returned_objects=[])
 
 
@@ -291,8 +300,9 @@ def _pastille(couleur: str, texte: str, forme: str = "ligne") -> str:
 
 
 legende = [
-    _pastille(COULEUR_APRES, "trajet après inondation"),
-    _pastille(COULEUR_AVANT, "trajet avant", "tirets"),
+    _pastille(COULEUR_ABRI, "évacuation vers l'abri le plus proche") if vue_abris else "",
+    _pastille(COULEUR_APRES, "trajet après inondation") if not vue_abris else "",
+    _pastille(COULEUR_AVANT, "trajet avant", "tirets") if not vue_abris else "",
     _pastille(COULEUR_EAU, "route inondée ralentie") if not toutes_coupees else "",
     _pastille(COULEUR_COUPEE, "route inondée coupée", "tirets") if nb_coupees else "",
     _pastille(COULEUR_ACCESSIBLE, "zone accessible", "point"),
@@ -346,11 +356,51 @@ with g2:
         st.caption("Ces zones ne sont plus reliées au centre par la route : M3 les exclut des "
                    "sites, M4 leur envoie une équipe nautique.")
 
-# ---- 7) Tableaux + export ---------------------------------------------------
+# ---- 7) Évacuation vers l'abri le plus proche -------------------------------
+abris_a = ta["abris"]
+sans_abri = ka["nb_zones_sans_abri"]
+moy_abri, max_abri = ka["temps_moyen_abri_min"], ka["temps_max_abri_min"]
+if moy_abri is None:
+    st.subheader("Aucune zone ne peut rejoindre un abri par la route.")
+elif sans_abri:
+    st.subheader(f"{sans_abri} zone{'s' if sans_abri > 1 else ''} sans abri accessible ; "
+                 f"les autres rejoignent le leur en {_fr(moy_abri)} min en moyenne.")
+else:
+    pire_abri = abris_a.loc[abris_a["temps_min"].idxmax()]
+    st.subheader(f"Chaque zone rejoint un abri en {_fr(moy_abri)} min en moyenne ; "
+                 f"au pire {_fr(max_abri)} min ({pire_abri['nom']}).")
+st.caption("Abri = site candidat le plus rapide à rejoindre depuis la zone (hôpital, centre de "
+           "santé, caserne…) : les données n'ont pas de type « abri ». Choisissez « Évacuation "
+           "de chaque zone vers son abri » au-dessus de la carte pour voir les itinéraires.")
+c = st.columns(3)
+moy_abri_v = kv["temps_moyen_abri_min"]
+c[0].metric("Temps moyen jusqu'à l'abri", f"{_fr(moy_abri)} min" if moy_abri else "—",
+            f"+{_fr(moy_abri - moy_abri_v)} min" if moy_abri and moy_abri_v
+            and moy_abri > moy_abri_v else None, delta_color="inverse")
+c[1].metric("Temps maximal", f"{_fr(max_abri)} min" if max_abri else "—")
+c[2].metric("Zones sans abri accessible", f"{sans_abri} sur {len(zones)}",
+            _ecart(sans_abri - kv["nb_zones_sans_abri"]), delta_color="inverse")
+par_abri = (abris_a.dropna(subset=["abri"]).groupby("abri_nom")
+            .agg(zones=("zone", "count"), temps_moyen_min=("temps_min", "mean"))
+            .sort_values("zones", ascending=False).reset_index())
+g1, g2 = st.columns([2, 3])
+with g1:
+    st.markdown("**Zones accueillies par abri**")
+    st.dataframe(par_abri.rename(columns={"abri_nom": "Abri", "zones": "Zones",
+                                          "temps_moyen_min": "Temps moyen (min)"}),
+                 hide_index=True, width="stretch")
+with g2:
+    st.markdown("**Les zones les plus loin de leur abri**")
+    plus_loin = abris_a.sort_values("temps_min", ascending=False, na_position="first").head(10)
+    st.dataframe(_lisible(plus_loin[["nom", "abri_nom", "temps_min", "distance_km"]]),
+                 hide_index=True, width="stretch")
+
+# ---- 8) Tableaux + export ---------------------------------------------------
 st.subheader("Résultats")
-onglets = st.tabs(["Accessibilité", "Avant / après", "Temps", "Chemins", "Vérification PLNE"])
+onglets = st.tabs(["Accessibilité", "Avant / après", "Temps", "Chemins", "Vérification PLNE",
+                   "Abris"])
 contenus = [ta["accessibilite"], comparaison, ta["temps"], ta["chemins"],
-            ta["verification_plne"]]
+            ta["verification_plne"], ta["abris"]]
 for onglet, df in zip(onglets, contenus):
     with onglet:
         st.dataframe(_lisible(df), width="stretch", hide_index=True)
@@ -364,7 +414,7 @@ tampon = io.BytesIO()
 with pd.ExcelWriter(tampon, engine="openpyxl") as xl:
     for nom, df in [("Accessibilité", ta["accessibilite"]), ("Avant-après", comparaison),
                     ("Temps", ta["temps"]), ("Chemins", ta["chemins"]),
-                    ("Vérification PLNE", ta["verification_plne"])]:
+                    ("Vérification PLNE", ta["verification_plne"]), ("Abris", ta["abris"])]:
         _lisible(df).to_excel(xl, sheet_name=nom, index=False)
     pd.DataFrame({"Indicateur": [KPI_LIBELLES.get(k, k) for k in ka],
                   "Valeur": list(ka.values())}).to_excel(xl, sheet_name="Indicateurs",
