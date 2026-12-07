@@ -622,3 +622,64 @@ L'accueil (`app/Home.py`) permet de choisir un gouvernorat et un scénario, puis
 **Tout résoudre** (`core/pipeline.py`). Le fichier de scénario est lu sous la forme
 `{"m3": {...}, "m7": {...}}` (ou `{"params": {...}}`). Le résultat est gardé dans
 `st.session_state["pipeline"]` pour le tableau de bord et la comparaison des scénarios.
+
+
+# Module M6 — Production d'énergie de crise (PL)
+
+**Auteur :** Youssef · **Détail complet (modèle, résultats, analyse) :** [`report/m6_energie.md`](report/m6_energie.md)
+
+## Objectif
+
+Quand la crue coupe une partie du réseau, M6 décide combien chaque source produit à chaque période (12 périodes de 2 h) pour alimenter les sites critiques (hôpital, centre de commandement, pompage, abris) et limiter le délestage. Il fournit `puissance_dispo` à M7.
+
+Notion du cours : **problème de production multi-périodes** (CH2). C'est un PL : pas de variable binaire.
+
+## Fichiers M6
+
+| Fichier | Rôle |
+|---|---|
+| `modules/m6_energie/model.py` | Formule et résout le PL avec Gurobi (`solve`). |
+| `app/pages/6_Energie.py` | Page Streamlit : budget, batteries, KPI, production et délestage. |
+| `core/kpi.py`, `core/export.py` | KPI du tableau de bord et export Excel. |
+| `scripts/make_mocks_m6.py` | Génère les données `data/mocks/m6_*.csv`. |
+| `tests/test_m6_model.py` | 3 tests : solution optimale et contrat, sites critiques, budget. |
+
+## Formulation
+
+Ensembles : sources `G`, sites `L`, périodes `T = {1..12}`, `Δ = 2 h`.
+Variables continues : `p(g,t)` production, `e(l,t)` délestage, `ch(t)` et `dis(t)` batteries, `s(t)` stock.
+
+```text
+min  Σ Δ·coût(g)·p(g,t)  +  Σ Δ·pénalité(l)·e(l,t)
+s.c. p(g,t) ≤ capacité(g,t)
+     e(l,t) ≤ demande(l,t) ;  e(l,t) = 0 si site critique
+     Σg p(g,t) + dis(t) − ch(t) ≥ Σl (demande(l,t) − e(l,t))
+     s(t) = s(t−1) + Δ·(ch(t) − dis(t)) ;  0 ≤ s ≤ S_max ;  0 ≤ ch, dis ≤ P_bat
+     Σ Δ·coût(g)·p(g,t) (sources carburant) ≤ B_energie
+```
+
+Le bilan utilise « ≥ » : le surplus de production n'est pas utile, et « = » rendrait le problème infaisable quand la production dépasse la demande.
+
+## Entrées et interface
+
+- **Entrées** : `B_energie` venant de M1 (200 000 DT par défaut), `m6_sources.csv`, `m6_capacites.csv`, `m6_sites.csv`, `m6_demande.csv`.
+- **Paramètres** : `S_max_kwh` (300), `P_bat_kw` (100), `S0_kwh` (0).
+
+```python
+from modules.m6_energie.model import solve
+res = solve({}, {"budgets": {"B_energie": 200000}}, {})
+res["outputs"]["production"]        # source, periode, kw
+res["outputs"]["puissance_dispo"]   # poste, periode, kw_dispo  -> M7
+res["outputs"]["delestage"]         # site, periode, kwh
+```
+
+## Résultats (S0, données mock)
+
+Statut `optimal`, coût total 588 DT, aucun délestage : la capacité suffit. Pour observer du délestage, réduire la capacité du groupe dans `scripts/make_mocks_m6.py`.
+
+## Tests et page
+
+```bash
+python -m pytest -q tests/test_m6_model.py
+python -m streamlit run app/Home.py   # puis la page « 6 Energie »
+```

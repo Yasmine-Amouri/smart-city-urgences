@@ -1,0 +1,5 @@
+site,nom,priorite,penalite_dt_kwh
+H01,Hôpital,1,1000
+C01,Centre de commandement,1,1000
+P01,Station de pompage,2,50
+A01,Abri,3,10
