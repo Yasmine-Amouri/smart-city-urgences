@@ -1,10 +1,18 @@
 """Tests de l'orchestrateur core/pipeline.py."""
 
+from itertools import pairwise
+from pathlib import Path
+
 import networkx as nx
 import pandas as pd
 import pytest
 
-from core.pipeline import ORDRE, charger_donnees, resume, run_pipeline
+from core.contracts import check_outputs
+from core.pipeline import ORDRE, charger_donnees, charger_solveurs, resume, run_pipeline
+from modules.m5_tournees.mocks import charger_scenario_flotte_mock
+
+
+MOCKS = Path(__file__).resolve().parents[1] / "data" / "mocks"
 
 
 def _faux_module(nom, journal, sorties=None, erreur=None):
@@ -107,7 +115,6 @@ def test_vraie_chaine_tunis(donnees_tunis):
 
 
 def test_m5_tourne_des_que_m8_fournit_les_distances(donnees_tunis):
-    from core.pipeline import charger_solveurs
     solveurs = {**charger_solveurs(), "m8": _m8_provisoire}
 
     res = run_pipeline(data=donnees_tunis, solveurs=solveurs)
@@ -115,3 +122,160 @@ def test_m5_tourne_des_que_m8_fournit_les_distances(donnees_tunis):
     assert res["m5"]["status"] in {"optimal", "time_limit"}, res["m5"]["erreur"]
     tournee = res["m5"]["outputs"]["tournees"]
     assert tournee["point"].iloc[0] == tournee["point"].iloc[-1]  # retour à la base
+
+
+def test_pipeline_flotte_transmet_les_lots_m3_et_les_kilometres_m8():
+    data, params = charger_scenario_flotte_mock(MOCKS)
+    amont_m7 = {}
+
+    def observer_m7(_data, upstream, _params):
+        amont_m7.update(upstream)
+        return {"status": "optimal", "outputs": {}}
+
+    solveurs = {**charger_solveurs(), "m7": observer_m7}
+    res = run_pipeline(data=data, params=params, solveurs=solveurs)
+
+    for module in ("m8", "m3", "m5", "m7"):
+        assert res[module]["status"] == "optimal", res[module]["erreur"]
+
+    m3_lots = res["m3"]["tables"]["approvisionnement_exact"]
+    m5 = res["m5"]
+    m5_lots = m5["tables"]["livraisons"]
+    lot_par_couple = ["zone", "base"]
+    pd.testing.assert_series_equal(
+        m5_lots.set_index(lot_par_couple)["tonnes"].sort_index(),
+        m3_lots.set_index(lot_par_couple)["tonnes"].sort_index(),
+    )
+    assert m5["kpis"]["charge_t"] == pytest.approx(81.0)
+    bases_par_zone = m3_lots.groupby("zone")["base"].nunique()
+    assert bases_par_zone.gt(1).any()
+
+    outputs = m5["outputs"]
+    assert set(outputs) == {"tournees", "conso"}
+    check_outputs("m5", outputs)
+    conso = outputs["conso"].set_index(["vehicule", "base"])
+    tournees = outputs["tournees"].groupby(["vehicule", "base"])
+    assert conso.index.is_unique
+    assert 1 < len(conso) == len(tournees) <= len(data["flotte"])
+    temps_m8 = res["m8"]["outputs"]["temps"]
+    kilometres = temps_m8.set_index(["origine", "destination"])["distance_km"]
+    flotte = data["flotte"].set_index("vehicule")
+    sites = data["nodes"].loc[lambda nodes: nodes["type"].eq("site")]
+    depots = sites.set_index("site")["node"]
+    for (vehicule, base), tournee in tournees:
+        parcours = tournee.sort_values("ordre")["point"].tolist()
+        assert base == flotte.at[vehicule, "base"]
+        assert parcours[0] == parcours[-1] == depots.at[base]
+        charge = m5_lots.loc[m5_lots["vehicule"].eq(vehicule), "tonnes"].sum()
+        assert charge <= flotte.at[vehicule, "capacite_t"] + 1e-6
+        distance = sum(kilometres.at[paire] for paire in pairwise(parcours))
+        assert conso.at[(vehicule, base), "distance_km"] == pytest.approx(distance)
+        assert conso.at[(vehicule, base), "kwh"] == pytest.approx(
+            distance * flotte.at[vehicule, "kwh_par_km"]
+        )
+    assert m5["objective"] == pytest.approx(conso["distance_km"].sum())
+    pd.testing.assert_frame_equal(amont_m7["conso"], outputs["conso"])
+    pd.testing.assert_frame_equal(amont_m7["m5"]["conso"], outputs["conso"])
+    for nom_table in ("approvisionnement", "approvisionnement_exact"):
+        assert nom_table not in amont_m7
+        assert nom_table not in amont_m7["m3"]
+        assert nom_table not in data
+
+
+@pytest.fixture
+def flotte_monozone():
+    data, params = charger_scenario_flotte_mock(MOCKS)
+    data["nodes"] = data["nodes"].loc[lambda noeuds: noeuds["node"].isin(["N03", "N13"])].copy()
+    data["flotte"] = data["flotte"].loc[lambda flotte: flotte["base"].eq("S05")].copy()
+    params["m3"]["centre_node"] = "N03"
+    return data, params
+
+
+@pytest.mark.parametrize("tonnes", [1.2346, 0.0004])
+def test_pipeline_flotte_conserve_la_quantite_non_arrondie(flotte_monozone, tonnes):
+    data, params = flotte_monozone
+    noeuds = data["nodes"]
+    noeuds.loc[noeuds["type"].eq("zone"), "demande_vivres_t"] = tonnes
+    data["flotte"]["capacite_t"] = tonnes
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    assert res["m5"]["status"] == "optimal", res["m5"]["erreur"]
+    tables_m3 = res["m3"]["tables"]
+    assert tables_m3["approvisionnement"]["tonnes"].tolist() == [round(tonnes, 3)]
+    assert tables_m3["approvisionnement_exact"]["tonnes"].tolist() == pytest.approx([tonnes])
+    assert res["m5"]["tables"]["livraisons"]["tonnes"].tolist() == pytest.approx([tonnes])
+    assert res["m5"]["kpis"]["charge_t"] == pytest.approx(tonnes)
+    assert len(res["m5"]["outputs"]["conso"]) == 1
+
+
+def test_pipeline_flotte_livre_un_lot_au_seuil_d_affichage(flotte_monozone):
+    data, params = flotte_monozone
+    tonnes = 1e-6
+    noeuds = data["nodes"]
+    noeuds["capacite_base"] = noeuds["capacite_base"].astype(float)
+    noeuds.loc[noeuds["type"].eq("site"), "capacite_base"] = tonnes
+    params["m3"]["facteur_capacite"] = 1.0
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    tables_m3 = res["m3"]["tables"]
+    assert tables_m3["approvisionnement"].empty
+    assert tables_m3["approvisionnement_exact"]["tonnes"].tolist() == pytest.approx([tonnes])
+    m5 = res["m5"]
+    assert m5["status"] == "optimal", m5["erreur"]
+    assert m5["tables"]["livraisons"]["tonnes"].tolist() == pytest.approx([tonnes])
+    assert m5["outputs"]["tournees"]["point"].tolist() == ["N13", "N03", "N13"]
+    assert m5["outputs"]["conso"]["distance_km"].tolist() == pytest.approx([5.0])
+
+
+@pytest.mark.parametrize("colonne", ["demande_vivres_t", "capacite_base"])
+def test_pipeline_flotte_refuse_un_ravitaillement_non_calcule(flotte_monozone, colonne):
+    data, params = flotte_monozone
+    data["nodes"] = data["nodes"].drop(columns=colonne)
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    assert "approvisionnement_exact" not in res["m3"]["tables"]
+    assert res["m5"]["status"] == "erreur"
+    assert "approvisionnement" in res["m5"]["erreur"]
+
+
+def test_pipeline_flotte_accepte_une_demande_reellement_nulle(flotte_monozone):
+    data, params = flotte_monozone
+    data["nodes"]["demande_vivres_t"] = 0.0
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    lots = res["m3"]["tables"]["approvisionnement_exact"]
+    assert list(lots.columns) == ["zone", "base", "tonnes"]
+    assert lots.empty
+    m5 = res["m5"]
+    assert m5["status"] == "optimal", m5["erreur"]
+    assert m5["kpis"]["charge_t"] == 0.0
+    check_outputs("m5", m5["outputs"])
+    assert m5["outputs"]["tournees"].empty
+    assert m5["outputs"]["conso"].empty
+
+
+def test_pipeline_flotte_signale_les_lots_m3_absents():
+    data, params = charger_scenario_flotte_mock(MOCKS)
+    journal = []
+    temps = pd.DataFrame(columns=["origine", "destination", "temps_min", "distance_km"])
+    bases = data["flotte"][["base"]].drop_duplicates()
+    solveurs = {
+        "m8": _faux_module("m8", journal, {"temps": temps}),
+        "m3": _faux_module("m3", journal, {"bases": bases}),
+        "m5": _faux_module("m5", journal),
+        "m7": _faux_module("m7", journal),
+    }
+
+    res = run_pipeline(data=data, params=params, solveurs=solveurs)
+
+    assert res["m5"]["status"] == "erreur"
+    assert "approvisionnement" in res["m5"]["erreur"]
+    assert [module for module, _, _ in journal] == ["m8", "m3", "m7"]
