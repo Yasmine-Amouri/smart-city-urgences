@@ -60,12 +60,13 @@ def _donnees(source: str, gouvernorat: str):
 
 @st.cache_data(show_spinner="Calcul des plus courts chemins…")
 def _m8(source: str, gouvernorat: str, facteur: float, toutes_coupees: bool, coupure,
-        centre: str, paires_plne: int):
+        centre: str, paires_plne: int, abris=None):
     selection, roads, tous = _donnees(source, gouvernorat)
     return solve({"nodes": selection, "roads": roads, "nodes_reseau": tous}, {},
                  {"facteur_inondation": facteur, "routes_coupees": toutes_coupees,
                   "risque_coupure": coupure, "centre_node": centre,
-                  "paires_plne": paires_plne})
+                  "paires_plne": paires_plne,
+                  "abris": list(abris) if abris is not None else None})
 
 
 with st.expander("Données", expanded=False):
@@ -154,14 +155,21 @@ with st.sidebar:
                                   int(PARAMS_DEFAUT["paires_plne"]),
                                   help="Les N trajets les plus longs depuis le centre sont "
                                        "recalculés par Gurobi. 0 = pas de vérification.")
+    sites_sel = selection[selection["type"] == "site"]
+    choix_abris = st.multiselect(
+        "Sites servant d'abri", sites_sel["site"].tolist(), default=sites_sel["site"].tolist(),
+        format_func=lambda s: sites_sel.set_index("site").at[s, "nom"],
+        help="Les données n'ont pas de type « abri » : par défaut, tous les sites candidats. "
+             "Retirez ceux qui ne peuvent pas accueillir d'évacués (cabinet dentaire…).")
+    abris = None if len(choix_abris) == len(sites_sel) else tuple(choix_abris)
     afficher_routes = st.checkbox("Dessiner les routes sur la carte", True,
                                   help="Décocher si la carte est lente.")
 
 # ---- 3) Résolution (avant et après inondation) ------------------------------
 try:
     apres = _m8(source, gouv, float(facteur), toutes_coupees, coupure, centre,
-                int(paires_plne))
-    avant = _m8(source, gouv, 1.0, False, None, centre, 0)
+                int(paires_plne), abris)
+    avant = _m8(source, gouv, 1.0, False, None, centre, 0, abris)
 except (ValueError, KeyError) as e:
     st.error(f"M8 n'a pas pu tourner : {e}")
     st.stop()
