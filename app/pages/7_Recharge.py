@@ -40,8 +40,7 @@ COULEURS = ["#3fa9d4", "#ff4fa3", "#e08a4a", "#7cc49a", "#a99be0", "#e6c14f", "#
 configurer_page("M7 — Bornes de recharge")
 entete("M7", "Bornes de recharge des véhicules d'urgence",
        "Où ouvrir des stations et combien de bornes y mettre pour recharger les véhicules "
-       "de M5 et la flotte des bases de M3, avec l'électricité que M6 laisse disponible.",
-       badges=["PLM", "Charge fixe n ≤ N_max·y", "CH3", "12 périodes de 2 h"])
+       "de M5 et la flotte des bases de M3, avec l'électricité que M6 laisse disponible.")
 navigation()
 
 params_fichier = {**PARAMS_DEFAUT,

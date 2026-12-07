@@ -122,11 +122,11 @@ else:
 # ---- Pages des modules ------------------------------------------------------
 st.header("Modules")
 colonnes = st.columns(3)
-for i, (chemin, libelle, classe) in enumerate(PAGES):
+for i, (chemin, libelle) in enumerate(PAGES):
     with colonnes[i % 3].container(border=True):
-        st.markdown(f"**{libelle}**  \n<small>{classe}</small>", unsafe_allow_html=True)
+        st.markdown(f"**{libelle}**")
         if page_existe(chemin):
-            st.page_link(chemin, label="Ouvrir la page", icon="➡️")
+            st.page_link(chemin, label="Ouvrir la page")
         else:
             st.caption("Page à venir")
 

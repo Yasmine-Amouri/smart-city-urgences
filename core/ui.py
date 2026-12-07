@@ -15,7 +15,7 @@ Utilisation minimale dans une page :
 
     from core.ui import configurer_page, entete, importer_table, kpis_solveur
     configurer_page("M7 — Bornes de recharge")
-    entete("M7", "Bornes de recharge", "PLM · charge fixe (CH3)")
+    entete("M7", "Bornes de recharge", "Où ouvrir les stations de recharge")
     nodes, source = importer_table("Sites et zones", MOCKS / "nodes.csv", "m7_nodes",
                                    colonnes=["node", "type", "lat", "lon"])
 """
@@ -37,16 +37,16 @@ RACINE = Path(__file__).resolve().parents[1]
 
 # (fichier de la page, libellé) : une seule liste pour l'accueil et la navigation.
 PAGES = [
-    ("pages/1_Budget.py", "M1 · Budget de préparation", "PL"),
-    ("pages/8_Evacuation.py", "M8 · Réseau routier inondé", "Graphes + PLNE"),
-    ("pages/2_Capteurs.py", "M2 · Capteurs d'inondation", "PLNE"),
-    ("pages/3_Bases.py", "M3 · Bases de secours + radio", "PLNE + Kruskal"),
-    ("pages/4_Ordonnancement.py", "M4 · Ordonnancement des interventions", "PLM"),
-    ("pages/6_Energie.py", "M6 · Énergie de crise", "PL"),
-    ("pages/5_Tournees.py", "M5 · Tournées de ravitaillement", "PLNE"),
-    ("pages/7_Recharge.py", "M7 · Bornes de recharge", "PLM"),
-    ("pages/9_Scenarios.py", "Scénarios S0–S5", "Comparaison"),
-    ("pages/10_Dashboard.py", "Tableau de bord", "KPI + export"),
+    ("pages/1_Budget.py", "M1 · Budget de préparation"),
+    ("pages/8_Evacuation.py", "M8 · Réseau routier inondé"),
+    ("pages/2_Capteurs.py", "M2 · Capteurs d'inondation"),
+    ("pages/3_Bases.py", "M3 · Bases de secours + radio"),
+    ("pages/4_Ordonnancement.py", "M4 · Ordonnancement des interventions"),
+    ("pages/6_Energie.py", "M6 · Énergie de crise"),
+    ("pages/5_Tournees.py", "M5 · Tournées de ravitaillement"),
+    ("pages/7_Recharge.py", "M7 · Bornes de recharge"),
+    ("pages/9_Scenarios.py", "Scénarios S0–S5"),
+    ("pages/10_Dashboard.py", "Tableau de bord"),
 ]
 
 _CSS = """
@@ -58,11 +58,6 @@ div[data-testid="stMetric"] {
     padding: 0.55rem 0.8rem;
 }
 div[data-testid="stMetricLabel"] p { font-size: 0.8rem; opacity: 0.8; }
-.sc-badge {
-    display: inline-block; padding: 0.1rem 0.55rem; margin-right: 0.35rem;
-    border-radius: 999px; font-size: 0.75rem; font-weight: 600;
-    border: 1px solid rgba(63, 169, 212, 0.6); color: #6cc3e6;
-}
 </style>
 """
 
@@ -81,19 +76,15 @@ def page_existe(chemin: str) -> bool:
     return fichier.exists() and fichier.stat().st_size > 0
 
 
-def configurer_page(titre: str, icone: str = "🌊") -> None:
+def configurer_page(titre: str) -> None:
     """set_page_config commun (à appeler en premier) + style des cartes KPI."""
-    st.set_page_config(page_title=titre, page_icon=icone, layout="wide")
+    st.set_page_config(page_title=titre, layout="wide")
     st.markdown(_CSS, unsafe_allow_html=True)
 
 
-def entete(module: str, titre: str, sous_titre: str = "",
-           badges: Sequence[str] = ()) -> None:
+def entete(module: str, titre: str, sous_titre: str = "") -> None:
     """Titre de page : « M7 — Bornes de recharge », sous-titre, pastilles."""
     st.title(f"{module} — {titre}" if module else titre)
-    if badges:
-        st.markdown(" ".join(f'<span class="sc-badge">{b}</span>' for b in badges),
-                    unsafe_allow_html=True)
     if sous_titre:
         st.caption(sous_titre)
 
@@ -101,7 +92,7 @@ def entete(module: str, titre: str, sous_titre: str = "",
 def navigation(titre: str = "Modules") -> None:
     """Liens vers les pages existantes, dans l'ordre de la chaîne (barre latérale)."""
     with st.sidebar.expander(titre, expanded=False):
-        for chemin, libelle, _ in PAGES:
+        for chemin, libelle in PAGES:
             if not page_existe(chemin):
                 continue
             try:
