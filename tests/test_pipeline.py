@@ -210,6 +210,27 @@ def test_pipeline_flotte_conserve_la_quantite_non_arrondie(flotte_monozone, tonn
     assert len(res["m5"]["outputs"]["conso"]) == 1
 
 
+def test_pipeline_flotte_livre_un_lot_au_seuil_d_affichage(flotte_monozone):
+    data, params = flotte_monozone
+    tonnes = 1e-6
+    noeuds = data["nodes"]
+    noeuds["capacite_base"] = noeuds["capacite_base"].astype(float)
+    noeuds.loc[noeuds["type"].eq("site"), "capacite_base"] = tonnes
+    params["m3"]["facteur_capacite"] = 1.0
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    tables_m3 = res["m3"]["tables"]
+    assert tables_m3["approvisionnement"].empty
+    assert tables_m3["approvisionnement_exact"]["tonnes"].tolist() == pytest.approx([tonnes])
+    m5 = res["m5"]
+    assert m5["status"] == "optimal", m5["erreur"]
+    assert m5["tables"]["livraisons"]["tonnes"].tolist() == pytest.approx([tonnes])
+    assert m5["outputs"]["tournees"]["point"].tolist() == ["N13", "N03", "N13"]
+    assert m5["outputs"]["conso"]["distance_km"].tolist() == pytest.approx([5.0])
+
+
 @pytest.mark.parametrize("colonne", ["demande_vivres_t", "capacite_base"])
 def test_pipeline_flotte_refuse_un_ravitaillement_non_calcule(flotte_monozone, colonne):
     data, params = flotte_monozone

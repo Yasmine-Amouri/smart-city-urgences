@@ -338,12 +338,13 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     lots_vivres = []
     for i, j in flux:
         tonnes = w[i, j].X
-        if tonnes > 1e-6:
+        if tonnes > 0:
             lots_vivres.append((i, j, tonnes))
-    df_vivres_exact = pd.DataFrame(lots_vivres, columns=["zone", "base", "tonnes"])
-    df_vivres = df_vivres_exact.assign(
-        tonnes=df_vivres_exact["tonnes"].map(lambda tonnes: round(tonnes, 3)),
-    )
+    df_lots = pd.DataFrame(lots_vivres, columns=["zone", "base", "tonnes"])
+    # Une base fermée ne peut pas livrer, même en cas de résidu numérique du solveur.
+    df_vivres_exact = df_lots.loc[df_lots["base"].isin(bases)].reset_index(drop=True)
+    df_vivres = df_lots.loc[df_lots["tonnes"].gt(1e-6)].reset_index(drop=True)
+    df_vivres["tonnes"] = df_vivres["tonnes"].map(lambda tonnes: round(tonnes, 3))
     charge = df_vivres.groupby("base")["tonnes"].sum() if len(df_vivres) else pd.Series(dtype=float)
 
     df_sites_tab = pd.DataFrame([{
