@@ -26,12 +26,20 @@ def test_page_tunis_crue_moyenne():
     assert not at.error
 
 
-def test_page_tunis_crue_centennale():
+def test_page_tunis_crue_centennale_ancienne_version():
     at = _page()
-    at.sidebar.radio[0].set_value("Crue centennale (S1) : routes inondées coupées").run()
+    at.sidebar.radio[0].set_value("tout").run()
     assert not at.exception, at.exception
-    assert at.metric[0].value != "0 sur 40"
+    assert at.metric[0].value == "35 sur 40"
     assert at.warning  # avertissement sur le temps moyen trompeur
+
+
+def test_page_tunis_s1_propose():
+    at = _page()
+    at.sidebar.radio[0].set_value("s1").run()
+    assert not at.exception, at.exception
+    assert at.metric[0].value == "12 sur 40"
+    assert "484 coupées" in at.metric[3].delta
 
 
 def test_page_ville_fictive():

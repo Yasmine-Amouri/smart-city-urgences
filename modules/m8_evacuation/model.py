@@ -29,7 +29,8 @@ from core.contracts import ModuleResult, check_outputs
 from core.loader import validate_columns
 from modules.m8_evacuation.bfs import bfs
 from modules.m8_evacuation.dijkstra import dijkstra, reconstruire_chemin
-from modules.m8_evacuation.graphe import construire_graphe, inverser, nombre_arcs
+from modules.m8_evacuation.graphe import (construire_graphe, inverser, nombre_arcs,
+                                          routes_a_couper)
 from modules.m8_evacuation.plne import COLONNES as COLONNES_PLNE
 from modules.m8_evacuation.plne import comparer_avec_dijkstra
 
@@ -38,6 +39,8 @@ PARAMS_DEFAUT = {
     "routes_coupees": False,    # crue centennale (S1) : arcs inondés supprimés
     "centre_node": None,        # None => zone la plus peuplée de la sélection (comme M3)
     "paires_plne": 3,           # vérification Gurobi : centre -> les N zones les plus loin (0 = non)
+    "risque_coupure": None,     # ex. 10 : seules les routes inondées entre deux lieux de
+                                # risque >= 10 sont coupées, les autres ralenties (proposition S1)
 }
 
 
@@ -61,6 +64,16 @@ def _verifier_plne(graphe, centre: str, df_temps: pd.DataFrame, n: int):
     return comp, "OK : mêmes temps, relaxation entière" if ok else "ÉCART : voir le tableau"
 
 
+def _traitement(p: dict, nb_coupees: int, inondees: int) -> str:
+    """Phrase courte pour les KPI : ce qu'on a fait des routes inondées."""
+    if p["risque_coupure"] is not None:
+        return (f"coupées entre deux lieux de risque >= {p['risque_coupure']:g} "
+                f"({nb_coupees}), les autres ralenties × {p['facteur_inondation']:g}")
+    if p["routes_coupees"]:
+        return f"toutes coupées ({nb_coupees})"
+    return f"ralenties × {p['facteur_inondation']:g}"
+
+
 def _centre(zones: pd.DataFrame, centre_node) -> str:
     if centre_node is not None:
         return centre_node
@@ -74,7 +87,9 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
 
     Args:
         data: "nodes" (lieux sélectionnés, ex. un gouvernorat) et "roads"
-            (réseau routier COMPLET : le filtrer découpe le graphe).
+            (réseau routier COMPLET : le filtrer découpe le graphe). Facultatif :
+            "nodes_reseau" (tous les nœuds du réseau, pour le risque des deux bouts
+            de chaque route avec risque_coupure ; sinon on prend "nodes").
         upstream: non utilisé (M8 tourne juste après M1).
         params: voir PARAMS_DEFAUT.
     """
@@ -86,7 +101,12 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
     validate_columns(nodes, ["node", "nom", "type", "zone", "population"], "nodes")
     validate_columns(roads, ["origine", "destination", "temps_min", "distance_km"], "roads")
 
-    graphe = construire_graphe(roads, p["facteur_inondation"], p["routes_coupees"])
+    reseau = data.get("nodes_reseau", nodes)
+    risque = dict(zip(reseau["node"], reseau["risque"])) if "risque" in reseau.columns else {}
+    coupure = p["risque_coupure"]
+    graphe = construire_graphe(roads, p["facteur_inondation"], p["routes_coupees"],
+                               risque, coupure)
+    nb_coupees = int(routes_a_couper(roads, p["routes_coupees"], risque, coupure).sum())
     selection = [n for n in nodes["node"] if n in graphe]
 
     # ---- Plus courts chemins (Dijkstra depuis chaque lieu sélectionné) ------
@@ -133,8 +153,8 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
         "nb_noeuds_graphe": len(graphe),
         "nb_arcs_graphe": nombre_arcs(graphe),
         "nb_routes_inondees": inondees,
-        "traitement_inondation": "coupées" if p["routes_coupees"]
-        else f"ralenties × {p['facteur_inondation']}",
+        "nb_routes_coupees": nb_coupees,
+        "traitement_inondation": _traitement(p, nb_coupees, inondees),
         "nb_lieux_selectionnes": len(selection),
         "nb_paires_reliees": len(df_temps),
         "nb_zones_isolees": len(df_isolees),

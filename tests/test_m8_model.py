@@ -160,3 +160,52 @@ def test_chaine_complete_avec_m8(tunis):
     assert res["m8"]["status"] == "optimal"
     assert res["m3"]["kpis"]["source_temps"] == "M8"
     assert res["m5"]["status"] in {"optimal", "time_limit"}, res["m5"]["erreur"]
+
+
+# --------------------------------------------------------------------------- #
+# Crue centennale : couper seulement les routes très exposées (risque_coupure)
+# --------------------------------------------------------------------------- #
+from modules.m8_evacuation.graphe import routes_a_couper  # noqa: E402
+
+
+def test_risque_coupure_coupe_seulement_si_les_deux_bouts_sont_exposes():
+    routes = _routes_exemple()
+    routes.loc[len(routes)] = ["A", "D", 9.0, 9.0, 1, 1]  # 2e route inondée : A-D
+    risque = {"A": 10, "B": 10, "C": 6, "D": 10, "E": 6}
+    masque = routes_a_couper(routes, risque=risque, risque_coupure=10)
+    # B-D (10 et 10) et A-D (10 et 10) sont inondées et exposées : coupées
+    assert masque.tolist() == [False, False, False, True, False, False, True]
+    # Seuil 11 : rien n'est coupé, les routes inondées sont seulement ralenties
+    assert not routes_a_couper(routes, risque=risque, risque_coupure=11).any()
+    g = construire_graphe(routes, facteur_inondation=2.0, risque=risque, risque_coupure=10)
+    assert "D" not in g["B"] and "D" not in g["A"]
+    # risque_coupure prime sur routes_coupees ; sans lui, routes_coupees coupe tout
+    assert routes_a_couper(routes, True, risque, 11).sum() == 0
+    assert routes_a_couper(routes, True).sum() == 2
+
+
+def test_par_defaut_rien_ne_change():
+    routes = _routes_exemple()
+    assert not routes_a_couper(routes).any()
+    assert construire_graphe(routes) == construire_graphe(routes, risque={"A": 10},
+                                                          risque_coupure=None)
+
+
+def test_s1_propose_sur_tunis(tunis):
+    res = solve(tunis, {}, {"risque_coupure": 10, "facteur_inondation": 2.0, "paires_plne": 0})
+    k = res["kpis"]
+    assert k["nb_routes_coupees"] == 484
+    assert k["nb_zones_isolees"] == 12
+    # plus dur que S0 sans vider la ville (l'ancienne version isole 35 zones sur 40)
+    s0 = solve(tunis, {}, {"paires_plne": 0})["kpis"]
+    tout = solve(tunis, {}, {"routes_coupees": True, "paires_plne": 0})["kpis"]
+    assert s0["nb_zones_isolees"] < k["nb_zones_isolees"] < tout["nb_zones_isolees"]
+    assert k["temps_moyen_min"] > s0["temps_moyen_min"]
+
+
+def test_sans_nodes_reseau_m8_tourne_quand_meme(tunis):
+    """Sans data['nodes_reseau'], le risque est lu dans data['nodes'] (moins de routes coupées)."""
+    data = {"nodes": tunis["nodes"], "roads": tunis["roads"]}
+    res = solve(data, {}, {"risque_coupure": 10, "paires_plne": 0})
+    assert res["status"] == "optimal"
+    assert res["kpis"]["nb_routes_coupees"] <= 484

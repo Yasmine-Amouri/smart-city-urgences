@@ -71,11 +71,14 @@ def charger_donnees(gouvernorat: str = "Tunis") -> dict:
                 graphe (voir modules/m3_bases/temps.py).
     - projets : projets de préparation de M1 (pas encore d'équivalent dans
                 data/base/, donc pris dans data/mocks/).
+    - nodes_reseau : TOUS les nœuds du réseau (M8 lit leur risque pour décider
+                quelles routes inondées couper, voir risque_coupure).
     """
     return {
         "nodes": load_directory(BASE, gouvernorat=gouvernorat)["nodes"],
         "roads": pd.read_csv(BASE / "roads.csv"),
         "projets": pd.read_csv(MOCKS / "m1_projets.csv"),
+        "nodes_reseau": pd.read_csv(BASE / "nodes.csv"),
     }
 
 

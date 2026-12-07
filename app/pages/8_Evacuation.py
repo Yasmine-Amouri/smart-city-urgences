@@ -25,10 +25,16 @@ from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
 from modules.m8_evacuation.carte import (COULEUR_ACCESSIBLE, COULEUR_APRES,  # noqa: E402
                                          COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
                                          COULEUR_ISOLEE, carte_evacuation, positions)
+from modules.m8_evacuation.graphe import routes_a_couper  # noqa: E402
 from modules.m8_evacuation.model import PARAMS_DEFAUT, solve  # noqa: E402
 
 BASE = RACINE / "data" / "base"
 MOCKS = RACINE / "data" / "mocks"
+CRUES = {
+    "s0": "Crue moyenne (S0) : routes inondées ralenties",
+    "s1": "Crue centennale (S1 proposé) : routes très exposées coupées",
+    "tout": "Crue centennale, ancienne version : toutes les routes inondées coupées",
+}
 REEL = "Tunisie — un gouvernorat (data/base)"
 FICTIF = "Ville fictive (data/mocks)"
 
@@ -52,12 +58,13 @@ def _donnees(source: str, gouvernorat: str):
 
 
 @st.cache_data(show_spinner="Calcul des plus courts chemins…")
-def _m8(source: str, gouvernorat: str, facteur: float, coupees: bool, centre: str,
-        paires_plne: int):
-    selection, roads, _ = _donnees(source, gouvernorat)
-    return solve({"nodes": selection, "roads": roads}, {},
-                 {"facteur_inondation": facteur, "routes_coupees": coupees,
-                  "centre_node": centre, "paires_plne": paires_plne})
+def _m8(source: str, gouvernorat: str, facteur: float, toutes_coupees: bool, coupure,
+        centre: str, paires_plne: int):
+    selection, roads, tous = _donnees(source, gouvernorat)
+    return solve({"nodes": selection, "roads": roads, "nodes_reseau": tous}, {},
+                 {"facteur_inondation": facteur, "routes_coupees": toutes_coupees,
+                  "risque_coupure": coupure, "centre_node": centre,
+                  "paires_plne": paires_plne})
 
 
 with st.expander("Données", expanded=False):
@@ -119,12 +126,22 @@ def _lisible(df: pd.DataFrame) -> pd.DataFrame:
 # ---- 2) Paramètres ----------------------------------------------------------
 with st.sidebar:
     st.header("Paramètres")
-    crue = st.radio("Inondation", ["Crue moyenne (S0) : routes inondées ralenties",
-                                   "Crue centennale (S1) : routes inondées coupées"])
-    coupees = crue.startswith("Crue centennale")
+    crue = st.radio("Inondation", list(CRUES), format_func=CRUES.get,
+                    help="La crue centennale proposée coupe seulement les routes inondées "
+                         "entre deux zones très exposées ; l'ancienne version les coupait "
+                         "toutes (35 % du réseau).")
+    toutes_coupees = crue == "tout"
+    coupure = None
+    if crue == "s1":
+        coupure = st.slider("Couper une route si ses deux bouts ont un risque ≥", 6, 10, 10,
+                            help="Risque d'inondation des zones, de 6 à 10 dans les données. "
+                                 "Les sites ont un risque 0 : leurs routes ne sont jamais "
+                                 "coupées.")
     facteur = st.slider("Ralentissement d'une route inondée (×)", 1.0, 5.0,
-                        float(PARAMS_DEFAUT["facteur_inondation"]), 0.1, disabled=coupees,
-                        help="Temps de parcours d'une route inondée multiplié par ce facteur.")
+                        2.0 if crue == "s1" else float(PARAMS_DEFAUT["facteur_inondation"]),
+                        0.1, disabled=toutes_coupees, key=f"facteur_{crue}",
+                        help="Temps de parcours d'une route inondée non coupée multiplié "
+                             "par ce facteur.")
     centre = st.selectbox("Centre de commandement", zones["node"].tolist(), index=0,
                           format_func=_libelle,
                           help="Par défaut : la zone la plus peuplée (comme M3).")
@@ -137,8 +154,9 @@ with st.sidebar:
 
 # ---- 3) Résolution (avant et après inondation) ------------------------------
 try:
-    apres = _m8(source, gouv, float(facteur), coupees, centre, int(paires_plne))
-    avant = _m8(source, gouv, 1.0, False, centre, 0)
+    apres = _m8(source, gouv, float(facteur), toutes_coupees, coupure, centre,
+                int(paires_plne))
+    avant = _m8(source, gouv, 1.0, False, None, centre, 0)
 except (ValueError, KeyError) as e:
     st.error(f"M8 n'a pas pu tourner : {e}")
     st.stop()
@@ -149,8 +167,10 @@ n_lieux = ka["nb_lieux_selectionnes"]
 
 # ---- Phrase-résultat en tête de page ----------------------------------------
 lieu = gouv if source == REEL else "Ville fictive"
-scenario = "crue centennale" if coupees else \
-    f"crue moyenne (routes inondées × {_fr(facteur, 1).removesuffix(',0')})"
+fois = _fr(facteur, 1).removesuffix(",0")
+scenario = {"s0": f"crue moyenne (routes inondées × {fois})",
+            "s1": "crue centennale",
+            "tout": "crue centennale, toutes routes inondées coupées"}[crue]
 if ka["nb_zones_isolees"]:
     constat.subheader(f"{lieu}, {scenario} : {ka['nb_zones_isolees']} zones sur {len(zones)} "
                       "sont coupées du centre de commandement.")
@@ -176,9 +196,10 @@ c[2].metric("Temps moyen d'un trajet", f"{_fr(moy_a)} min" if moy_a else "—",
             f"+{_fr(moy_a - moy_v)} min" if moy_a and moy_v and moy_a > moy_v
             else (f"−{_fr(moy_v - moy_a)} min" if moy_a and moy_v and moy_a < moy_v else None),
             delta_color="inverse")
+nb_coupees = ka["nb_routes_coupees"]
 c[3].metric("Routes inondées", _fr(ka["nb_routes_inondees"], 0),
-            "coupées" if coupees else f"temps × {_fr(facteur, 1).removesuffix(',0')}",
-            delta_color="off")
+            f"{_fr(nb_coupees, 0)} coupées" + ("" if toutes_coupees else f", autres × {fois}")
+            if nb_coupees else f"temps × {fois}", delta_color="off")
 controle = ka["verification_plne"]
 if controle.startswith("OK"):
     controle = ("réussi, Gurobi trouve les mêmes temps que Dijkstra et la relaxation "
@@ -246,8 +267,10 @@ if trajet_a:
 else:
     c[1].error("Aucune route après l'inondation : trajet impossible (équipe nautique, M4).")
 
+risques = dict(zip(tous["node"], tous["risque"]))
+masque_coupees = routes_a_couper(roads, toutes_coupees, risques, coupure)
 carte = carte_evacuation(positions(tous), selection, roads, ta["accessibilite"],
-                         ka["centre_node"], coupees,
+                         ka["centre_node"], masque_coupees,
                          chemin_apres=trajet_a[2] if trajet_a else None,
                          chemin_avant=trajet_v[2] if trajet_v else None,
                          afficher_routes=afficher_routes)
@@ -270,8 +293,8 @@ def _pastille(couleur: str, texte: str, forme: str = "ligne") -> str:
 legende = [
     _pastille(COULEUR_APRES, "trajet après inondation"),
     _pastille(COULEUR_AVANT, "trajet avant", "tirets"),
-    _pastille(COULEUR_EAU, "route inondée ralentie") if not coupees
-    else _pastille(COULEUR_COUPEE, "route inondée coupée", "tirets"),
+    _pastille(COULEUR_EAU, "route inondée ralentie") if not toutes_coupees else "",
+    _pastille(COULEUR_COUPEE, "route inondée coupée", "tirets") if nb_coupees else "",
     _pastille(COULEUR_ACCESSIBLE, "zone accessible", "point"),
     _pastille(COULEUR_ISOLEE, "zone isolée", "point"),
 ]
