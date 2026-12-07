@@ -22,10 +22,29 @@ python -m streamlit run app/Home.py
 Sous Windows, créez l’environnement avec `py -3.11 -m venv .venv`, puis
 utilisez `.\.venv\Scripts\python.exe` pour les commandes Python du bloc.
 
+### Démonstration M5
+
 Sur l’accueil Streamlit, ouvrez **M5 — Calculer une tournée de ravitaillement**.
-Le cas fictif par défaut livre **29,0 t** depuis S02 sur **58,5 km**, pour
-**70,2 kWh** avec le camion et le taux de consommation du test.
-Pour exécuter uniquement les tests de M5, lancez `python -m pytest -q tests/test_m5_model.py`.
+
+- **Un véhicule** est le mode par défaut. Le cas fictif livre **29,0 t** depuis S02
+  sur **58,5 km** et consomme **70,2 kWh**.
+- Dans la barre latérale, choisissez **Flotte de démonstration**, puis cliquez sur
+  **Calculer les tournées de la flotte**. Lors de l’essai de référence sur la ville
+  fictive, **5 camions** livrent **81,0 t** sur **92,8 km** et consomment
+  **112,7 kWh** au total. Utilisez **Véhicule à afficher** pour voir son trajet,
+  l’ordre de ses arrêts et les tonnes livrées.
+
+Le mode flotte utilise les quantités calculées par M3 et les chemins de M8.
+Une autre répartition optimale des quantités par M3 peut modifier les tournées.
+Le [rapport M5](report/m5_tournees.md#intégration) décrit le scénario et sa
+reproduction depuis Python.
+
+Pour vérifier les deux modèles de tournées et leur intégration au pipeline,
+lancez les tests suivants depuis la racine du dépôt.
+
+```bash
+python -m pytest -q tests/test_m5_model.py tests/test_m5_flotte.py tests/test_pipeline.py
+```
 
 ## Vérification Gurobi
 
