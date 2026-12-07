@@ -26,6 +26,7 @@ Sortie : dict {status, objective, tables, kpis, outputs} ; outputs["planning"] r
         core/contracts.py.
 """
 
+""""RQ: construction des interventions à partir des zones (population × risque) et des équipes à partir des bases"""
 from __future__ import annotations
 
 import math
@@ -81,7 +82,7 @@ def _colonnes(df: pd.DataFrame, requises: list[str], nom: str) -> None:
 
 
 def _planning_vide() -> pd.DataFrame:
-    """renvoie un tableau vide au bon format quand il n'y a pas de solution"""
+    """renvoie un tableau vide au bon format quand il n'y a pas de solution."""
     return pd.DataFrame({"intervention": pd.Series(dtype=str), "equipe": pd.Series(dtype=str),
                         "debut_h": pd.Series(dtype=float), "fin_h": pd.Series(dtype=float),
                         "retard_h": pd.Series(dtype=float)})
