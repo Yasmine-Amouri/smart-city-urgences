@@ -12,7 +12,7 @@ from modules.m3_bases.temps import temps_provisoires
 from modules.m8_evacuation.bfs import bfs
 from modules.m8_evacuation.dijkstra import dijkstra, reconstruire_chemin
 from modules.m8_evacuation.graphe import construire_graphe, inverser
-from modules.m8_evacuation.model import solve
+from modules.m8_evacuation.model import abris_par_type, solve
 
 MOCKS = Path(__file__).resolve().parents[1] / "data" / "mocks"
 
@@ -239,9 +239,28 @@ def test_abris_tunis_s0_et_s1(tunis):
     # en S1 proposé, les zones isolées sont exactement celles sans abri
     assert s1["kpis"]["nb_zones_sans_abri"] == s1["kpis"]["nb_zones_isolees"] == 12
     assert s1["kpis"]["temps_moyen_abri_min"] > s0["kpis"]["temps_moyen_abri_min"]
-    # l'abri choisi est bien le plus rapide parmi les sites de Tunis
+    # l'abri choisi est bien le plus rapide parmi les sites qui peuvent accueillir
     t = s0["outputs"]["temps"]
-    sites = set(tunis["nodes"].loc[tunis["nodes"]["type"] == "site", "node"])
+    sites_tunis = tunis["nodes"][tunis["nodes"]["type"] == "site"]
+    sites = set(sites_tunis.loc[sites_tunis["site"].isin(abris_par_type(sites_tunis)), "node"])
     for ligne in s0["tables"]["abris"].head(10).itertuples(index=False):
         depuis = t[(t["origine"] == ligne.node) & t["destination"].isin(sites)]
         assert ligne.temps_min == pytest.approx(depuis["temps_min"].min())
+
+
+def test_abris_par_type():
+    sites = pd.DataFrame({"site": ["S1", "S2", "S3", "S4", "S5", "S6"],
+                          "nom": ["Hôpital Charles Nicolle", "Cabinet dentaire Dr X",
+                                  "Protection Civile Bizerte", "Pharmacie de nuit",
+                                  "Ordre des Médecins Dentistes", "الحماية المدنية"]})
+    assert abris_par_type(sites) == ["S1", "S3", "S6"]
+    # aucun nom reconnu (ville fictive) : tous les sites servent d'abri
+    stations = pd.DataFrame({"site": ["S01", "S02"], "nom": ["Station Lac", "Station Kram"]})
+    assert abris_par_type(stations) == ["S01", "S02"]
+
+
+def test_abris_tunis_sans_cabinet_dentaire(tunis):
+    par_defaut = solve(tunis, {}, {"paires_plne": 0})["tables"]["abris"]
+    tous = solve(tunis, {}, {"paires_plne": 0, "abris": "tous"})["tables"]["abris"]
+    assert "S0215" not in set(par_defaut["abri"])  # Ordre des Médecins Dentistes
+    assert "S0215" in set(tous["abri"])

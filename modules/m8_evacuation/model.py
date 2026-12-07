@@ -40,11 +40,45 @@ PARAMS_DEFAUT = {
     "facteur_inondation": 1.5,  # crue moyenne (S0) : temps d'un arc inondé × 1,5
     "routes_coupees": False,    # crue centennale (S1) : arcs inondés supprimés
     "centre_node": None,        # None => zone la plus peuplée de la sélection (comme M3)
-    "paires_plne": 3,           # vérification Gurobi : centre -> les N zones les plus loin (0 = non)
+    "paires_plne": 3,           # vérification Gurobi : centre -> N zones les plus loin (0 = non)
     "risque_coupure": None,     # ex. 10 : seules les routes inondées entre deux lieux de
                                 # risque >= 10 sont coupées, les autres ralenties (proposition S1)
-    "abris": None,              # identifiants de sites servant d'abri ; None = tous les sites
+    "abris": None,              # None = sites qui peuvent accueillir (abris_par_type) ;
+                                # "tous" = tous les sites ; ou une liste d'identifiants
 }
+
+# Option 2 (en attendant l'avis du groupe) : un abri doit avoir des locaux et du
+# personnel. Les vrais abris (écoles, salles de sport) ne sont pas dans les données.
+MOTS_ABRI = ["hopital", "hospital", "chu", "clinique", "centre de sante", "csb",
+             "centre medical", "medical", "centre hospitalier", "dispensaire", "maternite",
+             "protection civil", "securite civile", "pompiers", "caserne", "fire station",
+             "samu", "urgence", "poste secours", "zone d'incendie", "traumatologie",
+             "sanitary", "disponceur", "protection maternelle",
+             "مستشفى", "مستشفي", "مستوصف", "مركز الصحة", "مركز صحة", "حماية المدنية", "مصحة"]
+MOTS_EXCLUS = ["cabinet", "ordre des", "laboratoire", "analyse", "pharmacie", "optique",
+               "imagerie", "dyalise", "dialyse", "جراحة التجميل"]
+
+
+def _sans_accents(texte: str) -> str:
+    import unicodedata
+    decompose = unicodedata.normalize("NFKD", str(texte).lower())
+    return "".join(c for c in decompose if not unicodedata.combining(c))
+
+
+def abris_par_type(sites: pd.DataFrame) -> list:
+    """Sites qui peuvent accueillir des évacués, d'après leur nom.
+
+    Garde hôpitaux, centres de santé, protection civile, casernes… et retire
+    cabinets, laboratoires, pharmacies… Si aucun site ne correspond (ville
+    fictive : « Station … »), tous les sites servent d'abri.
+    """
+    garde = []
+    for site, nom in zip(sites["site"], sites["nom"]):
+        n = _sans_accents(nom)
+        if any(m in n for m in MOTS_ABRI) and not any(m in n for m in MOTS_EXCLUS):
+            garde.append(site)
+    return garde or list(sites["site"])
+
 
 COLONNES_ABRIS = ["zone", "node", "nom", "abri", "abri_node", "abri_nom", "temps_min",
                   "distance_km", "chemin"]
@@ -54,15 +88,17 @@ def _abris(nodes: pd.DataFrame, df_temps: pd.DataFrame, df_chemins: pd.DataFrame
            abris) -> pd.DataFrame:
     """Pour chaque zone, l'abri le plus rapide à rejoindre (sens zone -> abri : on évacue).
 
-    Les données n'ont pas de type « abri » : par défaut, tous les sites candidats
-    (hôpitaux, centres de santé, casernes…) servent d'abri. Une zone sans aucun
-    abri atteignable garde abri = None.
+    Les données n'ont pas de type « abri » : par défaut, les sites qui peuvent
+    accueillir (abris_par_type) ; abris="tous" pour tous les sites, ou une liste.
+    Une zone sans aucun abri atteignable garde abri = None.
     """
     zones = nodes[nodes["type"] == "zone"][["zone", "node", "nom"]]
     sites = nodes[nodes["type"] == "site"]
     if "site" not in sites.columns:  # fichier sans sites : aucune zone n'a d'abri
         sites = sites.assign(site=pd.Series(dtype=object))
-    if abris is not None:
+    if abris is None:
+        sites = sites[sites["site"].isin(abris_par_type(sites))]
+    elif abris != "tous":
         sites = sites[sites["site"].isin(abris)]
     vers_site = dict(zip(sites["node"], sites["site"]))
     noms = dict(zip(sites["node"], sites["nom"]))

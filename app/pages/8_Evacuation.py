@@ -27,7 +27,7 @@ from modules.m8_evacuation.carte import (COULEUR_ABRI, COULEUR_ACCESSIBLE,  # no
                                          COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
                                          COULEUR_ISOLEE, carte_evacuation, positions)
 from modules.m8_evacuation.graphe import routes_a_couper  # noqa: E402
-from modules.m8_evacuation.model import PARAMS_DEFAUT, solve  # noqa: E402
+from modules.m8_evacuation.model import PARAMS_DEFAUT, abris_par_type, solve  # noqa: E402
 
 BASE = RACINE / "data" / "base"
 MOCKS = RACINE / "data" / "mocks"
@@ -156,12 +156,14 @@ with st.sidebar:
                                   help="Les N trajets les plus longs depuis le centre sont "
                                        "recalculés par Gurobi. 0 = pas de vérification.")
     sites_sel = selection[selection["type"] == "site"]
+    par_type = abris_par_type(sites_sel)
     choix_abris = st.multiselect(
-        "Sites servant d'abri", sites_sel["site"].tolist(), default=sites_sel["site"].tolist(),
+        "Sites servant d'abri", sites_sel["site"].tolist(), default=par_type,
         format_func=lambda s: sites_sel.set_index("site").at[s, "nom"],
-        help="Les données n'ont pas de type « abri » : par défaut, tous les sites candidats. "
-             "Retirez ceux qui ne peuvent pas accueillir d'évacués (cabinet dentaire…).")
-    abris = None if len(choix_abris) == len(sites_sel) else tuple(choix_abris)
+        help="Les données n'ont pas de type « abri ». Par défaut : les sites qui peuvent "
+             "accueillir des évacués (hôpitaux, centres de santé, protection civile, "
+             "casernes), sans les cabinets, laboratoires ni pharmacies.")
+    abris = tuple(choix_abris) if choix_abris else ("aucun",)
     afficher_routes = st.checkbox("Dessiner les routes sur la carte", True,
                                   help="Décocher si la carte est lente.")
 
@@ -193,6 +195,8 @@ elif kv["temps_moyen_min"] and ka["temps_moyen_min"]:
                       f"{hausse:.0f} % de temps en plus.")
 
 # ---- 4) KPI -----------------------------------------------------------------
+
+
 def _ecart(n: int, suffixe: str = ""):
     """Delta affiché seulement s'il y a un changement par rapport à avant l'inondation."""
     return f"{n:+d}{suffixe}".replace("-", "−") if n else None
@@ -377,8 +381,10 @@ else:
     pire_abri = abris_a.loc[abris_a["temps_min"].idxmax()]
     st.subheader(f"Chaque zone rejoint un abri en {_fr(moy_abri)} min en moyenne ; "
                  f"au pire {_fr(max_abri)} min ({pire_abri['nom']}).")
-st.caption("Abri = site candidat le plus rapide à rejoindre depuis la zone (hôpital, centre de "
-           "santé, caserne…) : les données n'ont pas de type « abri ». Choisissez « Évacuation "
+st.caption("Abri = site le plus rapide à rejoindre depuis la zone, parmi ceux qui peuvent "
+           "accueillir (hôpital, centre de santé, protection civile, caserne ; liste modifiable "
+           "dans la barre latérale). Les données n'ont pas de type « abri ». "
+           "Choisissez « Évacuation "
            "de chaque zone vers son abri » au-dessus de la carte pour voir les itinéraires.")
 c = st.columns(3)
 moy_abri_v = kv["temps_moyen_abri_min"]
@@ -414,7 +420,8 @@ for onglet, df in zip(onglets, contenus):
         st.dataframe(_lisible(df), width="stretch", hide_index=True)
 with onglets[4]:
     st.caption("Même plus court chemin résolu par Gurobi sur un sous-graphe autour du chemin "
-               "de Dijkstra (licence limitée à 2000 variables). « Relaxation déjà entière » : avec x "
+               "de Dijkstra (licence limitée à 2000 variables). "
+               "« Relaxation déjà entière » : avec x "
                "continu entre 0 et 1, Gurobi trouve déjà une solution entière (matrice "
                "d'incidence totalement unimodulaire).")
 
