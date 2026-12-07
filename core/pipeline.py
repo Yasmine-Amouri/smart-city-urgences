@@ -123,9 +123,12 @@ def _preparer_m5(
         raise ValueError("M5 : il faut les distances de M8 (sortie temps, colonne distance_km).")
     donnees_m5 = {**data, "distances": temps[colonnes]}
     if "flotte" in data:
-        lots = resultats.get("m3", {}).get("tables", {}).get("approvisionnement")
+        lots = resultats.get("m3", {}).get("tables", {}).get("approvisionnement_exact")
         if not isinstance(lots, pd.DataFrame):
-            raise ValueError("M5 : il faut les quantités d'approvisionnement calculées par M3.")
+            raise ValueError(
+                "M5 : il faut les quantités d'approvisionnement calculées par M3. "
+                "Vérifiez le résultat de M3 et les colonnes demande_vivres_t et capacite_base."
+            )
         donnees_m5["approvisionnement"] = lots
         return donnees_m5, params
 

@@ -84,7 +84,7 @@ python -m pytest -q tests/test_m5_flotte.py
 
 ## Intégration
 
-Le pipeline active le mode flotte quand l'appelant fournit `data["flotte"]`. Il transmet à M5 les lots de `resultat_m3["tables"]["approvisionnement"]` et les kilomètres orientés de `resultat_m8["outputs"]["temps"]`. Chaque lot positif est conservé, y compris si une zone est servie par plusieurs bases. Une tournée irréalisable est signalée par le pipeline. Les sorties `tournees` et `conso` gardent les colonnes du contrat partagé.
+Le pipeline active le mode flotte quand l'appelant fournit `data["flotte"]`. Il transmet à M5 les lots sans arrondi de `resultat_m3["tables"]["approvisionnement_exact"]` et les kilomètres orientés de `resultat_m8["outputs"]["temps"]`. M3 fournit cette table quand le calcul des vivres a été effectué. Une table vide représente un calcul sans livraison. L'absence de la table signale que les quantités n'ont pas été calculées. Les lots restent distincts si une zone est servie par plusieurs bases. Une tournée irréalisable est signalée par le pipeline. Les sorties `tournees` et `conso` gardent les colonnes du contrat partagé.
 
 La page Streamlit propose le mode **Flotte de démonstration**. La flotte fictive est définie dans `data/mocks/m5_flotte.csv`. Le scénario réduit les capacités de stockage de M3 pour obtenir des lots partagés. Lors d'un essai de référence, cinq camions sont partis de quatre bases et ont livré **81 t** sur **92,8 km**, avec des lots partagés pour Z01 et Z02. Si M3 choisit une autre répartition optimale, les tournées peuvent changer. Pour chaque camion, la carte suit les chemins produits par M8.
 

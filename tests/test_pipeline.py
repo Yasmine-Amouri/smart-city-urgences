@@ -138,7 +138,7 @@ def test_pipeline_flotte_transmet_les_lots_m3_et_les_kilometres_m8():
     for module in ("m8", "m3", "m5", "m7"):
         assert res[module]["status"] == "optimal", res[module]["erreur"]
 
-    m3_lots = res["m3"]["tables"]["approvisionnement"]
+    m3_lots = res["m3"]["tables"]["approvisionnement_exact"]
     m5 = res["m5"]
     m5_lots = m5["tables"]["livraisons"]
     lot_par_couple = ["zone", "base"]
@@ -176,9 +176,69 @@ def test_pipeline_flotte_transmet_les_lots_m3_et_les_kilometres_m8():
     assert m5["objective"] == pytest.approx(conso["distance_km"].sum())
     pd.testing.assert_frame_equal(amont_m7["conso"], outputs["conso"])
     pd.testing.assert_frame_equal(amont_m7["m5"]["conso"], outputs["conso"])
-    assert "approvisionnement" not in amont_m7
-    assert "approvisionnement" not in amont_m7["m3"]
-    assert "approvisionnement" not in data
+    for nom_table in ("approvisionnement", "approvisionnement_exact"):
+        assert nom_table not in amont_m7
+        assert nom_table not in amont_m7["m3"]
+        assert nom_table not in data
+
+
+@pytest.fixture
+def flotte_monozone():
+    data, params = charger_scenario_flotte_mock(MOCKS)
+    data["nodes"] = data["nodes"].loc[lambda noeuds: noeuds["node"].isin(["N03", "N13"])].copy()
+    data["flotte"] = data["flotte"].loc[lambda flotte: flotte["base"].eq("S05")].copy()
+    params["m3"]["centre_node"] = "N03"
+    return data, params
+
+
+@pytest.mark.parametrize("tonnes", [1.2346, 0.0004])
+def test_pipeline_flotte_conserve_la_quantite_non_arrondie(flotte_monozone, tonnes):
+    data, params = flotte_monozone
+    noeuds = data["nodes"]
+    noeuds.loc[noeuds["type"].eq("zone"), "demande_vivres_t"] = tonnes
+    data["flotte"]["capacite_t"] = tonnes
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    assert res["m5"]["status"] == "optimal", res["m5"]["erreur"]
+    tables_m3 = res["m3"]["tables"]
+    assert tables_m3["approvisionnement"]["tonnes"].tolist() == [round(tonnes, 3)]
+    assert tables_m3["approvisionnement_exact"]["tonnes"].tolist() == pytest.approx([tonnes])
+    assert res["m5"]["tables"]["livraisons"]["tonnes"].tolist() == pytest.approx([tonnes])
+    assert res["m5"]["kpis"]["charge_t"] == pytest.approx(tonnes)
+    assert len(res["m5"]["outputs"]["conso"]) == 1
+
+
+@pytest.mark.parametrize("colonne", ["demande_vivres_t", "capacite_base"])
+def test_pipeline_flotte_refuse_un_ravitaillement_non_calcule(flotte_monozone, colonne):
+    data, params = flotte_monozone
+    data["nodes"] = data["nodes"].drop(columns=colonne)
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    assert "approvisionnement_exact" not in res["m3"]["tables"]
+    assert res["m5"]["status"] == "erreur"
+    assert "approvisionnement" in res["m5"]["erreur"]
+
+
+def test_pipeline_flotte_accepte_une_demande_reellement_nulle(flotte_monozone):
+    data, params = flotte_monozone
+    data["nodes"]["demande_vivres_t"] = 0.0
+
+    res = run_pipeline(data=data, params=params)
+
+    assert res["m3"]["status"] == "optimal", res["m3"]["erreur"]
+    lots = res["m3"]["tables"]["approvisionnement_exact"]
+    assert list(lots.columns) == ["zone", "base", "tonnes"]
+    assert lots.empty
+    m5 = res["m5"]
+    assert m5["status"] == "optimal", m5["erreur"]
+    assert m5["kpis"]["charge_t"] == 0.0
+    check_outputs("m5", m5["outputs"])
+    assert m5["outputs"]["tournees"].empty
+    assert m5["outputs"]["conso"].empty
 
 
 def test_pipeline_flotte_signale_les_lots_m3_absents():
