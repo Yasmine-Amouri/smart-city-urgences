@@ -140,9 +140,10 @@ with st.sidebar:
     st.subheader("Accès et inondation")
     acces = st.slider("Temps aller-retour max base → station (min)", 5.0, 120.0,
                       float(params_fichier["temps_acces_max_min"]), 1.0)
-    k_stations = st.slider("Stations candidates par véhicule", 1, 6,
+    k_stations = st.slider("Stations candidates par véhicule (max)", 1, 10,
                            int(params_fichier["nb_stations_par_vehicule"]),
-                           help="Limite la taille du modèle (licence Gurobi restreinte).")
+                           help="Les k stations les plus proches de la base. Réduit "
+                                "automatiquement si la licence Gurobi refuse la taille.")
     seuil = st.slider("Site inondable si risque de sa zone ≥", 1, 11,
                       int(params_fichier["seuil_inondable"]),
                       help="11 = aucun site exclu pour risque.")
@@ -206,7 +207,8 @@ ligne_kpi([
 ])
 st.caption(f"Temps de trajet : {k['source_temps']} · puissance : {k['source_puissance']} · "
            f"modèle : {k['nb_variables']} variables dont {k['nb_variables_entieres']} entières, "
-           f"{k['nb_contraintes']} contraintes.")
+           f"{k['nb_contraintes']} contraintes, {k['stations_candidates_par_vehicule']} "
+           "station(s) candidate(s) au plus par véhicule.")
 if k["vehicules_sans_station"]:
     st.error(f"{k['vehicules_sans_station']} véhicule(s) sans station accessible : augmentez le "
              "temps d'accès ou retirez des sites interdits.")
@@ -214,8 +216,9 @@ if k["energie_non_fournie_kwh"] > 1e-6:
     st.warning(f"{k['energie_non_fournie_kwh']:,.1f} kWh non fournis (budget ou puissance "
                "insuffisants) — voir l'onglet Véhicules.")
 if k["vehicules_hors_delai"]:
-    st.info(f"{k['vehicules_hors_delai']} véhicule(s) sans station à moins de {acces:g} min : "
-            "rattaché(s) aux stations les plus proches par la route.")
+    st.info(f"{k['vehicules_hors_delai']} véhicule(s) rechargent à plus de {acces:g} min "
+            "aller-retour de leur base (aucune station ouverte plus proche) : chaque minute "
+            "de trop est pénalisée dans l'objectif.")
 
 # ---- 5) Carte et graphiques -------------------------------------------------
 st.subheader("Carte des stations")

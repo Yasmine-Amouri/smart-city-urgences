@@ -13,8 +13,8 @@ Ensembles :
     V        véhicules électriques : ceux de M5 (sortie conso) + la flotte de
              secours rattachée à chaque base ouverte par M3 (m7_flotte.csv)
     T        périodes 1..12 (2 h chacune)
-    A(v)     stations accessibles depuis la base de v : temps de trajet M8
-             <= temps_acces_max (les k plus proches) ; site interdit exclu
+    A(v)     stations reliées par la route à la base de v (temps M8), au plus
+             les k plus proches ; site exclu (12) retiré
     T(v)     périodes où v est disponible pour recharger (fenêtre de temps)
 
 Paramètres :
@@ -24,7 +24,8 @@ Paramètres :
     K(s,t)   puissance disponible au poste du site (M6, sinon capacite_borne_kw × profil)
     b(v)     énergie à recharger (kWh) : consommation M5 ou besoin de la flotte
     p_v      puissance maximale acceptée par le véhicule (kW)
-    π(t)     prix du kWh à la période t ; d(v,s) distance base -> station (M8)
+    π(t)     prix du kWh à la période t ; d(v,s) distance aller-retour base -> station (M8)
+    r(v,s)   minutes au-delà de temps_acces_max pour aller recharger en s
     B        budget B_recharge (M1)
 
 Variables :
@@ -38,8 +39,8 @@ Variables :
     -> binaires + entières + continues : PLM.
 
 Objectif :
-    min Σ f(s)·y(s) + c_b·Σ n(s) + Σ π(t)·q(s,t) + c_km·Σ 2·d(v,s)·z(v,s)
-        + P_kwh·Σ nf(v) + P_v·Σ nr(v)
+    min Σ f(s)·y(s) + c_b·Σ n(s) + Σ π(t)·q(s,t) + c_km·Σ d(v,s)·z(v,s)
+        + P_acc·Σ r(v,s)·z(v,s) + P_kwh·Σ nf(v) + P_v·Σ nr(v)
 
 Contraintes :
     (1) Σ_{s∈A(v)} z(v,s) + nr(v) = 1           chaque véhicule a une station
@@ -55,6 +56,8 @@ Contraintes :
     (11) Σ f(s)·y(s) + c_b·Σ n(s) <= B          budget M1 (sac à dos)
     (12) y(s) = 0 si le site est en zone inondable, isolé (M8) ou interdit (S5)
 
+« Station proche de la base » est une contrainte souple : P_acc (5 000 DT par
+minute de trop) la rend quasi obligatoire sans rendre le modèle irréalisable.
 Les pénalités P_v (1e6) > P_kwh (1e4 DT/kWh) gardent le modèle toujours
 réalisable : ce qui manque (budget, puissance) est chiffré et signalé au lieu
 de bloquer la chaîne, comme dans M3.
@@ -87,8 +90,10 @@ PARAMS_DEFAUT = {
     "profil_prix": None,             # multiplicateurs par période (None = 1)
     "facteur_puissance": 1.0,        # sans M6 : part de la puissance du poste disponible (S2)
     "profil_puissance": None,        # sans M6 : multiplicateurs par période (None = 1)
-    "temps_acces_max_min": 20.0,     # station « proche » de la base
-    "nb_stations_par_vehicule": 3,   # k stations candidates par véhicule (taille du modèle)
+    "temps_acces_max_min": 20.0,     # station « proche » de la base (aller-retour, minutes)
+    "penalite_acces_dt_min": 5000.0, # P_acc : par minute au-delà de temps_acces_max
+    "nb_stations_par_vehicule": 8,   # k : au plus k stations candidates par véhicule ; réduit
+                                     # automatiquement si la licence refuse la taille du modèle
     "cout_km_dt": 2.0,               # coût d'un km pour aller recharger
     "vitesse_kmh": 40.0,             # sans M8 : temps = distance / vitesse
     "facteur_detour": 1.3,           # sans M8 : distance route ≈ vol d'oiseau × 1,3
@@ -304,7 +309,12 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     autorises = [s for s in sites if s not in exclus]
 
     # ---- A(v) : stations accessibles, T(v) : fenêtre de recharge ------------
-    A, D, hors_delai = {}, {}, []
+    # Toute station reliée par la route est candidate ; au-delà du temps d'accès
+    # maximal, chaque minute de trop est pénalisée (station « proche » de la base).
+    # Interdire un site ne fait donc que retirer une option : l'optimum ne peut
+    # pas baisser.
+    candidats, D, retard = {}, {}, {}
+    limite_acces = float(p["temps_acces_max_min"])
     for v in V:
         base = vinfo.at[v, "base"]
         accessibles = []
@@ -313,72 +323,83 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
             if tr is not None:
                 accessibles.append((tr[0], s))
                 D[v, s] = tr
-        accessibles.sort()
-        proches = [s for tm, s in accessibles if tm <= float(p["temps_acces_max_min"])]
-        if not proches and accessibles:
-            hors_delai.append(v)
-            proches = [s for _, s in accessibles]
-        A[v] = proches[:int(p["nb_stations_par_vehicule"])]
+                retard[v, s] = max(0.0, tr[0] - limite_acces)
+        candidats[v] = [s for _, s in sorted(accessibles)]
     Tv = {v: [t for t in periodes
               if vinfo.at[v, "periode_debut"] <= t <= vinfo.at[v, "periode_limite"]] for v in V}
-    cle_vst = [(v, s, t) for v in V for s in A[v] for t in Tv[v]]
-    cle_vs = [(v, s) for v in V for s in A[v]]
     pmax = {v: min(Pb, float(vinfo.at[v, "puissance_max_kw"])) * delta for v in V}
 
-    # ---- Modèle -------------------------------------------------------------
-    m = gp.Model("M7_Recharge")
-    m.Params.OutputFlag = 0
-    m.Params.TimeLimit = float(p["time_limit_s"])
+    def construire(A: dict):
+        """Construit le PLM pour les ensembles A(v) donnés."""
+        cle_vst = [(v, s, t) for v in V for s in A[v] for t in Tv[v]]
+        cle_vs = [(v, s) for v in V for s in A[v]]
+        m = gp.Model("M7_Recharge")
+        m.Params.OutputFlag = 0
+        m.Params.TimeLimit = float(p["time_limit_s"])
 
-    y = m.addVars(sites, vtype=GRB.BINARY, name="y")
-    n = m.addVars(sites, lb=0, ub=Nmax, vtype=GRB.INTEGER, name="n")
-    z = m.addVars(cle_vs, vtype=GRB.BINARY, name="z")
-    w = m.addVars(cle_vst, vtype=GRB.BINARY, name="w")
-    e = m.addVars(cle_vst, lb=0.0, name="e")
-    q = m.addVars(sites, periodes, lb=0.0, name="q")
-    nf = m.addVars(V, lb=0.0, name="non_fourni")
-    nr = m.addVars(V, lb=0.0, ub=1.0, name="sans_station")
+        y = m.addVars(sites, vtype=GRB.BINARY, name="y")
+        n = m.addVars(sites, lb=0, ub=Nmax, vtype=GRB.INTEGER, name="n")
+        z = m.addVars(cle_vs, vtype=GRB.BINARY, name="z")
+        w = m.addVars(cle_vst, vtype=GRB.BINARY, name="w")
+        e = m.addVars(cle_vst, lb=0.0, name="e")
+        q = m.addVars(sites, periodes, lb=0.0, name="q")
+        nf = m.addVars(V, lb=0.0, name="non_fourni")
+        nr = m.addVars(V, lb=0.0, ub=1.0, name="sans_station")
 
-    cout_install = gp.quicksum(f[s] * y[s] + cb * n[s] for s in sites)
-    m.setObjective(
-        cout_install
-        + gp.quicksum(prix[t - 1] * q[s, t] for s in sites for t in periodes)
-        + float(p["cout_km_dt"]) * gp.quicksum(D[v, s][1] * z[v, s] for v, s in cle_vs)
-        + float(p["penalite_kwh_dt"]) * nf.sum()
-        + float(p["penalite_vehicule_dt"]) * nr.sum(),
-        GRB.MINIMIZE,
-    )
-    for v in V:
-        m.addConstr(gp.quicksum(z[v, s] for s in A[v]) + nr[v] == 1, name=f"station_{v}")
-        m.addConstr(gp.quicksum(e[v, s, t] for s in A[v] for t in Tv[v]) + nf[v]
-                    == float(vinfo.at[v, "besoin_kwh"]), name=f"energie_{v}")
-        for s in A[v]:
-            m.addConstr(z[v, s] <= y[s], name=f"ouverte_{v}_{s}")
-            for t in Tv[v]:
-                m.addConstr(w[v, s, t] <= z[v, s], name=f"sa_station_{v}_{s}_{t}")
-                m.addConstr(e[v, s, t] <= pmax[v] * w[v, s, t], name=f"borne_{v}_{s}_{t}")
-    for s in sites:
-        for t in periodes:
-            en_charge = [v for v in V if s in A[v] and t in Tv[v]]
-            m.addConstr(q[s, t] == gp.quicksum(e[v, s, t] for v in en_charge),
-                        name=f"livre_{s}_{t}")
-            if en_charge:
-                m.addConstr(gp.quicksum(w[v, s, t] for v in en_charge) <= n[s],
-                            name=f"bornes_libres_{s}_{t}")
-            m.addConstr(q[s, t] <= Pb * delta * n[s], name=f"puissance_bornes_{s}_{t}")
-            m.addConstr(q[s, t] <= K[s, t] * delta, name=f"poste_{s}_{t}")
-        m.addConstr(n[s] <= Nmax * y[s], name=f"charge_fixe_{s}")
-        m.addConstr(n[s] >= y[s], name=f"au_moins_une_borne_{s}")
-    m.addConstr(cout_install <= budget, name="budget_recharge")
-    for s in exclus:
-        m.addConstr(y[s] == 0, name=f"exclu_{s}")
+        cout_install = gp.quicksum(f[s] * y[s] + cb * n[s] for s in sites)
+        m.setObjective(
+            cout_install
+            + gp.quicksum(prix[t - 1] * q[s, t] for s in sites for t in periodes)
+            + float(p["cout_km_dt"]) * gp.quicksum(D[v, s][1] * z[v, s] for v, s in cle_vs)
+            + float(p["penalite_acces_dt_min"])
+            * gp.quicksum(retard[v, s] * z[v, s] for v, s in cle_vs)
+            + float(p["penalite_kwh_dt"]) * nf.sum()
+            + float(p["penalite_vehicule_dt"]) * nr.sum(),
+            GRB.MINIMIZE,
+        )
+        for v in V:
+            m.addConstr(gp.quicksum(z[v, s] for s in A[v]) + nr[v] == 1, name=f"station_{v}")
+            m.addConstr(gp.quicksum(e[v, s, t] for s in A[v] for t in Tv[v]) + nf[v]
+                        == float(vinfo.at[v, "besoin_kwh"]), name=f"energie_{v}")
+            for s in A[v]:
+                m.addConstr(z[v, s] <= y[s], name=f"ouverte_{v}_{s}")
+                for t in Tv[v]:
+                    m.addConstr(w[v, s, t] <= z[v, s], name=f"sa_station_{v}_{s}_{t}")
+                    m.addConstr(e[v, s, t] <= pmax[v] * w[v, s, t], name=f"borne_{v}_{s}_{t}")
+        for s in sites:
+            for t in periodes:
+                en_charge = [v for v in V if s in A[v] and t in Tv[v]]
+                m.addConstr(q[s, t] == gp.quicksum(e[v, s, t] for v in en_charge),
+                            name=f"livre_{s}_{t}")
+                if en_charge:
+                    m.addConstr(gp.quicksum(w[v, s, t] for v in en_charge) <= n[s],
+                                name=f"bornes_libres_{s}_{t}")
+                m.addConstr(q[s, t] <= Pb * delta * n[s], name=f"puissance_bornes_{s}_{t}")
+                m.addConstr(q[s, t] <= K[s, t] * delta, name=f"poste_{s}_{t}")
+            m.addConstr(n[s] <= Nmax * y[s], name=f"charge_fixe_{s}")
+            m.addConstr(n[s] >= y[s], name=f"au_moins_une_borne_{s}")
+        m.addConstr(cout_install <= budget, name="budget_recharge")
+        for s in exclus:
+            m.addConstr(y[s] == 0, name=f"exclu_{s}")
+        return m, y, n, z, w, e, q, nf, nr, cle_vs, cle_vst
 
-    try:
-        m.optimize()
-    except gp.GurobiError as erreur:
-        raise RuntimeError(f"M7 : Gurobi a refusé le modèle ({m.NumVars} variables) : {erreur}. "
-                           "Réduisez nb_stations_par_vehicule ou utilisez une licence "
-                           "académique sans limite de taille.") from erreur
+    # Licence Gurobi restreinte (2 000 variables) : si le modèle est refusé pour sa
+    # taille, on garde moins de stations candidates par véhicule (les plus proches).
+    k_max = max([len(c) for c in candidats.values()] + [1])
+    k = min(int(p["nb_stations_par_vehicule"]), k_max)
+    while True:
+        A = {v: candidats[v][:k] for v in V}
+        m, y, n, z, w, e, q, nf, nr, cle_vs, cle_vst = construire(A)
+        try:
+            m.optimize()
+            break
+        except gp.GurobiError as erreur:
+            taille = m.NumVars
+            m.dispose()
+            if erreur.errno != 10010 or k <= 1:  # 10010 = modèle trop grand pour la licence
+                raise RuntimeError(f"M7 : Gurobi a refusé le modèle ({taille} variables) : "
+                                   f"{erreur}") from erreur
+            k -= 1
     if m.SolCount == 0:
         raise RuntimeError(f"M7 : pas de solution trouvée (statut Gurobi {m.Status}).")
     statut = "optimal" if m.Status == GRB.OPTIMAL else "time_limit"
@@ -387,6 +408,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     ouvertes = [s for s in sites if y[s].X > 0.5]
     nb_bornes = {s: int(round(n[s].X)) for s in sites}
     station_de = {v: next((s for s in A[v] if z[v, s].X > 0.5), None) for v in V}
+    hors_delai = [v for v in V if station_de[v] and retard[v, station_de[v]] > 1e-9]
 
     df_stations = pd.DataFrame({"site": ouvertes,
                                 "nb_bornes": [nb_bornes[s] for s in ouvertes]},
@@ -471,6 +493,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         "vehicules_sans_station": int(sum(1 for v in V if station_de[v] is None)),
         "vehicules_hors_delai": len(hors_delai),
         "sites_exclus": len(exclus),
+        "stations_candidates_par_vehicule": k,
         "pic_puissance_kw": round(float(pic), 2),
         "objectif_plm": float(m.ObjVal),
         "objectif_relaxation": analyse["objectif_relaxation"],
@@ -541,8 +564,8 @@ def _analyse_relaxation(m, y, n, sites, budget, f, cb) -> dict:
 
     table = pd.DataFrame([{
         "site": s,
-        "y_relaxation": round(y_lp.get(s, float("nan")), 4),
-        "n_relaxation": round(n_lp.get(s, float("nan")), 4),
+        "y_relaxation": round(y_lp.get(s, float("nan")), 4) + 0.0,  # évite « -0.0 »
+        "n_relaxation": round(n_lp.get(s, float("nan")), 4) + 0.0,
         "y_arrondi": y_arr.get(s), "n_arrondi": n_arr.get(s),
         "y_entier": int(y[s].X > 0.5), "n_entier": int(round(n[s].X)),
     } for s in sites])

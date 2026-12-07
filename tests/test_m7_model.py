@@ -142,3 +142,21 @@ def test_m7_profil_de_mauvaise_longueur(entrees):
     data, upstream, params = entrees
     with pytest.raises(ValueError, match="profil_prix"):
         solve(data, upstream, {**params, "profil_prix": [1.0, 2.0]})
+
+
+def test_m7_interdire_une_station_ne_baisse_jamais_le_cout(entrees):
+    """Retirer un site ne peut qu'augmenter l'optimum (garde-fou contre une liste de
+    stations candidates tronquée qui cacherait un site moins cher)."""
+    data, upstream, params = entrees
+    s0 = solve(data, upstream, params)
+    for site in s0["outputs"]["stations"]["site"]:
+        s5 = solve(data, upstream, {**params, "sites_interdits": [site]})
+        assert s5["objective"] >= s0["objective"] - 1e-6
+
+
+def test_m7_respecte_le_nombre_de_stations_candidates(entrees):
+    data, upstream, params = entrees
+    res = solve(data, upstream, {**params, "nb_stations_par_vehicule": 1})
+
+    assert res["kpis"]["stations_candidates_par_vehicule"] == 1
+    assert res["tables"]["vehicules"]["stations_candidates"].str.count(",").eq(0).all()
