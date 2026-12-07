@@ -1,0 +1,3 @@
+type,nb_par_base,besoin_kwh,puissance_max_kw,periode_debut,periode_limite
+ambulance,2,45.0,50.0,1,2
+vehicule_equipe,1,60.0,50.0,3,12
