@@ -1,7 +1,27 @@
-"""Trajets provisoires pour le jeu routier de démonstration de M5."""
+"""Données et trajets pour la ville fictive de M5."""
+
+from pathlib import Path
 
 import networkx as nx
 import pandas as pd
+
+from core.loader import load_file
+
+
+def charger_scenario_flotte_mock(dossier: Path) -> tuple[dict, dict]:
+    """Prépare une flotte fictive pour la chaîne M8 → M3 → M5."""
+    data = {
+        "nodes": load_file(dossier / "nodes.csv"),
+        "roads": load_file(dossier / "roads.csv"),
+        "projets": load_file(dossier / "m1_projets.csv"),
+        "flotte": load_file(dossier / "m5_flotte.csv"),
+    }
+    params = {
+        "m8": {"routes_coupees": True, "paires_plne": 0},
+        # Des capacités de stockage réduites font apparaître des livraisons partagées.
+        "m3": {**load_file(dossier / "m3_params.json"), "facteur_capacite": 0.0002},
+    }
+    return data, params
 
 
 def construire_trajets_mock(

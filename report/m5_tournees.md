@@ -13,7 +13,7 @@ Le module détermine l'ordre dans lequel un camion dessert une liste de zones de
 | `distances` | Table des paires orientées `(origine, destination, distance_km)`. Une paire absente représente un trajet indisponible. |
 | Paramètres | Identifiant du véhicule, site de départ, liste des nœuds à desservir, capacité en tonnes et consommation en kWh/km. |
 
-Le test calcule les kilomètres des chemins les plus rapides à partir du graphe de `data/mocks/roads.csv`, en retirant les routes inondées et en respectant leur sens. Le calcul des paires reste extérieur au solveur. L'intégration avec M8 devra préciser s'il fournit cette mesure ou les distances des chemins les plus courts en kilomètres.
+Le test calcule les kilomètres des chemins les plus rapides à partir du graphe de `data/mocks/roads.csv`, en retirant les routes inondées et en respectant leur sens. Dans le pipeline, M8 fournit cette même mesure pour le réseau du scénario.
 
 ## Formulation
 
@@ -84,4 +84,19 @@ python -m pytest -q tests/test_m5_flotte.py
 
 ## Intégration
 
-M3 expose actuellement ses quantités dans `resultat["tables"]["approvisionnement"]`. Pour l'intégration, il reste à convenir du passage de cette table à M5, à fournir la flotte validée et à confirmer avec M8 la définition de la distance en kilomètres. La page Streamlit utilise toujours le scénario mock à un véhicule.
+Le pipeline active le mode flotte quand l'appelant fournit `data["flotte"]`. Il transmet à M5 les lots de `resultat_m3["tables"]["approvisionnement"]` et les kilomètres orientés de `resultat_m8["outputs"]["temps"]`. Chaque lot positif est conservé, y compris si une zone est servie par plusieurs bases. Une tournée irréalisable est signalée par le pipeline. Les sorties `tournees` et `conso` gardent les colonnes du contrat partagé.
+
+La page Streamlit propose le mode **Flotte de démonstration**. La flotte fictive est définie dans `data/mocks/m5_flotte.csv`. Le scénario réduit les capacités de stockage de M3 pour obtenir des lots partagés. Lors d'un essai de référence, cinq camions sont partis de quatre bases et ont livré **81 t** sur **92,8 km**, avec des lots partagés pour Z01 et Z02. Si M3 choisit une autre répartition optimale, les tournées peuvent changer. Pour chaque camion, la carte suit les chemins produits par M8.
+
+Pour reproduire ce calcul depuis la racine du dépôt, utiliser le même scénario que la page.
+
+```python
+from core.pipeline import MOCKS, run_pipeline
+from modules.m5_tournees.mocks import charger_scenario_flotte_mock
+
+data, params = charger_scenario_flotte_mock(MOCKS)
+resultat = run_pipeline(data=data, params=params)["m5"]
+print(resultat["kpis"])
+```
+
+Pour une région réelle, charger ses données avec `charger_donnees(gouvernorat)` et fournir la table des véhicules validée par l'équipe. Les bases des camions doivent être ouvertes par M3 pour le scénario. Le calcul sans table de flotte utilise la démonstration à un camion.
