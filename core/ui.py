@@ -75,7 +75,7 @@ _STATUTS = {
 }
 
 
-def _page_existe(chemin: str) -> bool:
+def page_existe(chemin: str) -> bool:
     """Une page vide (0 octet) n'est pas encore faite : on ne la propose pas."""
     fichier = RACINE / "app" / chemin
     return fichier.exists() and fichier.stat().st_size > 0
@@ -102,7 +102,7 @@ def navigation(titre: str = "Modules") -> None:
     """Liens vers les pages existantes, dans l'ordre de la chaîne (barre latérale)."""
     with st.sidebar.expander(titre, expanded=False):
         for chemin, libelle, _ in PAGES:
-            if not _page_existe(chemin):
+            if not page_existe(chemin):
                 continue
             try:
                 st.page_link(chemin, label=libelle)
