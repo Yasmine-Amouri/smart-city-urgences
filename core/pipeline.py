@@ -177,7 +177,8 @@ def _echec(statut: str, message: str, debut: float) -> dict:
 def _executer(module: str, solve: Solveur, data: dict, upstream: dict, params: dict) -> dict:
     debut = time.perf_counter()
     if solve is None:
-        return _echec("non_implemente", f"{module} : model.py ne définit pas encore solve().", debut)
+        return _echec("non_implemente", f"{module} : model.py ne définit pas encore solve().",
+                      debut)
     if isinstance(solve, Exception):
         return _echec("erreur", f"{module} : import impossible ({type(solve).__name__}: {solve})",
                       debut)

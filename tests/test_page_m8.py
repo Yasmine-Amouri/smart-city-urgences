@@ -71,3 +71,11 @@ def test_page_vue_abris():
     at.radio[1].set_value("Évacuation de chaque zone vers son abri").run()
     assert not at.exception, at.exception
     assert any("abri" in h.value for h in at.subheader)
+
+
+def test_page_choix_des_abris():
+    at = _page()
+    at.sidebar.multiselect[0].set_value(["S0051"]).run()  # seul abri : Hôpital Charles Nicolle
+    assert not at.exception, at.exception
+    abris = [m for m in at.metric if m.label == "Temps moyen jusqu'à l'abri"]
+    assert abris and abris[0].value != "14,7 min"  # un seul abri : plus loin en moyenne
