@@ -1,7 +1,7 @@
 # M8 — Réseau routier inondé (théorie des graphes + PLNE)
 
 **Responsable :** Nour · **Classe :** théorie des graphes (plus courts chemins, connexité) + PLNE (plus court chemin, CH3)
-**Code :** `modules/m8_evacuation/` (`graphe.py`, `dijkstra.py`, `bfs.py`, `plne.py`, `model.py`, `carte.py`) · **Page :** `app/pages/8_Evacuation.py` · **Tests :** `tests/test_m8_model.py`, `tests/test_m8_plne.py`, `tests/test_page_m8.py` (42 tests)
+**Code :** `modules/m8_evacuation/` (`graphe.py`, `dijkstra.py`, `bfs.py`, `plne.py`, `model.py`, `carte.py`, `importation.py`) · **Page :** `app/pages/8_Evacuation.py` · **Tests :** `tests/test_m8_model.py`, `tests/test_m8_plne.py`, `tests/test_m8_import.py`, `tests/test_page_m8.py` (51 tests)
 
 > M8 tourne **en premier**, juste après M1 : les temps de trajet qu'il calcule servent à M3, M4, M5 et M7. Les résultats ci-dessous sont calculés sur les **données réelles** (`data/base/`), filtrées par gouvernorat avec `core/loader.py` (40 zones, 8 sites), et sur la **ville fictive** (`data/mocks/`) pour les tests.
 
@@ -253,7 +253,8 @@ Sur la ville fictive (14 lieux, 17 routes dont 3 inondées), aucune zone n'est i
 ## 9. Page Streamlit (`app/pages/8_Evacuation.py`)
 
 - **Phrase-résultat** en tête, qui change avec le scénario (ex. « Tunis, crue centennale : 12 zones sur 40 sont coupées du centre de commandement »).
-- **Paramètres :** jeu de données (gouvernorat réel ou ville fictive), crue (S0, S1 proposé avec seuil de risque réglable, ancienne version), facteur de ralentissement, centre de commandement, sites servant d'abri, sites inondés (S5), nombre de trajets vérifiés par Gurobi.
+- **Données :** un gouvernorat réel, la ville fictive, ou **vos propres fichiers** (lieux et routes, en CSV, Excel ou JSON). Les fichiers de la ville fictive sont téléchargeables comme modèles ; les colonnes sont vérifiées, une colonne facultative absente reçoit une valeur neutre signalée à l'écran, et chaque erreur est expliquée (`modules/m8_evacuation/importation.py`).
+- **Paramètres :** crue (S0, S1 proposé avec seuil de risque réglable, ancienne version), facteur de ralentissement, centre de commandement, sites servant d'abri, sites inondés (S5), nombre de trajets vérifiés par Gurobi.
 - **Indicateurs** avant / après inondation : zones isolées, trajets possibles, temps moyen, routes inondées et coupées, contrôle Gurobi.
 - **Trajet entre deux lieux :** temps avant et après, retard, itinéraire détaillé ; par défaut, la zone la plus retardée.
 - **Carte Folium :** routes inondées ralenties (bleu) ou coupées (orange pointillé), trajet avant (gris) et après (magenta), zones accessibles (vert) ou isolées (rouge, avec la raison : pas d'aller ou pas de retour), évacuation de chaque zone vers son abri (jaune).

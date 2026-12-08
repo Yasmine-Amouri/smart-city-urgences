@@ -27,11 +27,14 @@ if str(RACINE) not in sys.path:
 
 from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
 from core.pipeline import fusionner_params  # noqa: E402
+from core.ui import importer_table  # noqa: E402
 from modules.m8_evacuation.carte import (COULEUR_ABRI, COULEUR_ACCESSIBLE,  # noqa: E402
                                          COULEUR_APRES,
                                          COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
                                          COULEUR_ISOLEE, carte_evacuation, positions)
 from modules.m8_evacuation.graphe import routes_a_couper  # noqa: E402
+from modules.m8_evacuation.importation import (  # noqa: E402
+    COLONNES_NODES, COLONNES_ROADS, preparer_import)
 from modules.m8_evacuation.model import PARAMS_DEFAUT, abris_par_type, solve  # noqa: E402
 
 BASE = RACINE / "data" / "base"
@@ -43,6 +46,7 @@ CRUES = {
 }
 REEL = "Tunisie — un gouvernorat (data/base)"
 FICTIF = "Ville fictive (data/mocks)"
+IMPORT = "Importer vos fichiers (CSV, Excel ou JSON)"
 
 st.set_page_config(page_title="M8 — Réseau routier inondé", layout="wide")
 st.title("Réseau routier inondé")
@@ -64,9 +68,9 @@ def _donnees(source: str, gouvernorat: str):
 
 
 @st.cache_data(show_spinner="Calcul des plus courts chemins…")
-def _m8(source: str, gouvernorat: str, facteur: float, toutes_coupees: bool, coupure,
-        centre: str, paires_plne: int, abris=None, inondes=()):
-    selection, roads, tous = _donnees(source, gouvernorat)
+def _m8(selection: pd.DataFrame, roads: pd.DataFrame, tous: pd.DataFrame, facteur: float,
+        toutes_coupees: bool, coupure, centre: str, paires_plne: int, abris=None,
+        inondes=()):
     return solve({"nodes": selection, "roads": roads, "nodes_reseau": tous}, {},
                  {"facteur_inondation": facteur, "routes_coupees": toutes_coupees,
                   "risque_coupure": coupure, "centre_node": centre,
@@ -88,15 +92,47 @@ else:
 
 
 with st.expander("Données", expanded=False):
-    source = st.radio("Jeu de données", [REEL, FICTIF], horizontal=True)
+    source = st.radio("Jeu de données", [REEL, FICTIF, IMPORT], horizontal=True)
     gouv = ""
-    if source == REEL:
+    if source == IMPORT:
+        st.markdown("Deux fichiers : les **lieux** (zones, sites, carrefours) et les "
+                    "**routes**. Sans fichier importé, la ville fictive sert d'exemple. "
+                    "Téléchargez-la comme modèle :")
+        m1, m2, _ = st.columns([1, 1, 2])
+        m1.download_button("Modèle des lieux (CSV)", (MOCKS / "nodes.csv").read_bytes(),
+                           "modele_lieux.csv", mime="text/csv")
+        m2.download_button("Modèle des routes (CSV)", (MOCKS / "roads.csv").read_bytes(),
+                           "modele_routes.csv", mime="text/csv")
+        i1, i2 = st.columns(2)
+        with i1:
+            nodes_imp, src_nodes = importer_table(
+                "Lieux (node, nom, type, zone, population)", MOCKS / "nodes.csv", "m8_nodes",
+                colonnes=COLONNES_NODES,
+                aide="type = zone, site ou carrefour. Facultatif : site, lat, lon, risque.")
+        with i2:
+            roads_imp, src_roads = importer_table(
+                "Routes (origine, destination, temps_min, distance_km)", MOCKS / "roads.csv",
+                "m8_roads", colonnes=COLONNES_ROADS,
+                aide="Facultatif : inondee (0/1), bidirectionnel (0/1).")
+        if not isinstance(nodes_imp, pd.DataFrame) or not isinstance(roads_imp, pd.DataFrame):
+            st.stop()  # importer_table a déjà affiché l'erreur
+        nodes_imp, roads_imp, erreurs, remarques = preparer_import(nodes_imp, roads_imp)
+        for e in erreurs:
+            st.error(e)
+        if erreurs:
+            st.stop()
+        for r in remarques:
+            st.info(r)
+        st.caption(f"Fichiers utilisés : {src_nodes} et {src_roads}.")
+        selection, roads, tous = nodes_imp, roads_imp, nodes_imp
+    elif source == REEL:
         gouv_defaut = execution.get("gouvernorat")
         if gouv_defaut not in LISTE_GOUVERNORATS:
             gouv_defaut = "Tunis"
         gouv = st.selectbox("Gouvernorat", LISTE_GOUVERNORATS,
                             index=LISTE_GOUVERNORATS.index(gouv_defaut))
-    selection, roads, tous = _donnees(source, gouv)
+    if source != IMPORT:
+        selection, roads, tous = _donnees(source, gouv)
     nb_inondees = int((roads["inondee"] == 1).sum())
     st.caption(f"{(selection['type'] == 'zone').sum()} zones et "
                f"{(selection['type'] == 'site').sum()} sites sélectionnés. Les chemins sont "
@@ -212,10 +248,10 @@ with st.sidebar:
 
 # ---- 3) Résolution (avant et après inondation) ------------------------------
 try:
-    apres = _m8(source, gouv, float(facteur), toutes_coupees, coupure, centre,
+    apres = _m8(selection, roads, tous, float(facteur), toutes_coupees, coupure, centre,
                 int(paires_plne), abris, inondes)
-    avant = _m8(source, gouv, 1.0, False, None, centre, 0, abris)
-except (ValueError, KeyError) as e:
+    avant = _m8(selection, roads, tous, 1.0, False, None, centre, 0, abris)
+except (ValueError, KeyError, TypeError) as e:
     st.error(f"M8 n'a pas pu tourner : {e}")
     st.stop()
 
@@ -249,7 +285,7 @@ ta, tv = apres["tables"], avant["tables"]
 n_lieux = ka["nb_lieux_selectionnes"]
 
 # ---- Phrase-résultat en tête de page ----------------------------------------
-lieu = gouv if source == REEL else "Ville fictive"
+lieu = {REEL: gouv, FICTIF: "Ville fictive"}.get(source, "Vos données")
 fois = _fr(facteur, 1).removesuffix(",0")
 scenario = {"s0": f"crue moyenne (routes inondées × {fois})",
             "s1": "crue centennale",
@@ -352,18 +388,21 @@ if trajet_a:
 else:
     c[1].error("Aucune route après l'inondation : trajet impossible (équipe nautique, M4).")
 
-risques = dict(zip(tous["node"], tous["risque"]))
+risques = dict(zip(tous["node"], tous["risque"])) if "risque" in tous.columns else {}
 masque_coupees = routes_a_couper(roads, toutes_coupees, risques, coupure)
 vue = st.radio("Sur la carte", ["Trajet choisi", "Évacuation de chaque zone vers son abri"],
                horizontal=True)
 vue_abris = vue != "Trajet choisi"
 chemins_abris = [c.split(">") for c in ta["abris"]["chemin"].dropna()] if vue_abris else None
-carte = carte_evacuation(positions(tous), selection, roads, ta["accessibilite"],
-                         ka["centre_node"], masque_coupees,
-                         chemin_apres=trajet_a[2] if trajet_a and not vue_abris else None,
-                         chemin_avant=trajet_v[2] if trajet_v and not vue_abris else None,
-                         afficher_routes=afficher_routes, chemins_abris=chemins_abris)
-st_folium(carte, height=560, use_container_width=True, returned_objects=[])
+try:
+    carte = carte_evacuation(positions(tous), selection, roads, ta["accessibilite"],
+                             ka["centre_node"], masque_coupees,
+                             chemin_apres=trajet_a[2] if trajet_a and not vue_abris else None,
+                             chemin_avant=trajet_v[2] if trajet_v and not vue_abris else None,
+                             afficher_routes=afficher_routes, chemins_abris=chemins_abris)
+    st_folium(carte, height=560, use_container_width=True, returned_objects=[])
+except (KeyError, ValueError):  # fichier importé sans lat / lon
+    st.info("Pas de carte : il faut les colonnes « lat » et « lon » dans le fichier des lieux.")
 
 
 def _pastille(couleur: str, texte: str, forme: str = "ligne") -> str:

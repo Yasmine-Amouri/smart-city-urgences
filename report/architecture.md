@@ -157,7 +157,7 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**131 tests** (`python -m pytest -q`) :
+**140 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
@@ -168,7 +168,7 @@ smart-city-urgences/
 | `test_m5_model.py`, `test_m5_flotte.py` | 13 | M5 (un camion, flotte de plusieurs véhicules) |
 | `test_m6_model.py` | 5 | M6 |
 | `test_m7_model.py` | 13 | M7 (contrat, charge fixe, budget, puissance, fenêtres, relaxation) |
-| `test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 42 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, abris, scénarios S1 et S5, page Streamlit et lien avec l'accueil) |
+| `test_m8_model.py`, `test_m8_plne.py`, `test_m8_import.py`, `test_page_m8.py` | 51 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, abris, scénarios S1 et S5, import CSV / Excel / JSON, page Streamlit et lien avec l'accueil) |
 
 **Méthode.** Le code est sur GitHub ; chaque membre travaille sur sa branche, et **chaque pull request est relue par un autre membre avant d'être fusionnée**. Personne ne pousse directement sur `main`. Les tests sont relancés avant chaque fusion.
 
