@@ -264,3 +264,45 @@ def test_abris_tunis_sans_cabinet_dentaire(tunis):
     tous = solve(tunis, {}, {"paires_plne": 0, "abris": "tous"})["tables"]["abris"]
     assert "S0215" not in set(par_defaut["abri"])  # Ordre des Médecins Dentistes
     assert "S0215" in set(tous["abri"])
+
+
+# --------------------------------------------------------------------------- #
+# Scénario S5 : un site inondé ne sert plus d'abri
+# --------------------------------------------------------------------------- #
+def test_site_inonde_retire_des_abris_exemple():
+    # Sans SB, A et C doivent aller jusqu'à SD. B reste un carrefour : C>B>D = 7.
+    nodes = _noeuds_exemple()
+    nodes.loc[nodes["node"].isin(["B", "D"]), "type"] = "site"
+    nodes["site"] = nodes["node"].map({"B": "SB", "D": "SD"})
+    res = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                {"facteur_inondation": 1.0, "paires_plne": 0, "sites_inondes": ["SB"]})
+    abris = res["tables"]["abris"].set_index("node")
+    assert set(abris["abri"].dropna()) == {"SD"}
+    assert abris.at["C", "temps_min"] == 7 and abris.at["C", "chemin"] == "C>B>D"
+    assert res["kpis"]["sites_inondes"] == "SB"
+    # un site inondé reste exclu même s'il est dans la liste des abris choisis
+    seul = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                 {"facteur_inondation": 1.0, "paires_plne": 0,
+                  "abris": ["SB"], "sites_inondes": ["SB"]})
+    assert seul["tables"]["abris"]["abri"].isna().all()
+
+
+def test_site_inonde_tunis_s5(tunis):
+    s0 = solve(tunis, {}, {"paires_plne": 0})
+    s5 = solve(tunis, {}, {"paires_plne": 0, "sites_inondes": ["S0051", "S9999"]})
+    une_seule = solve(tunis, {}, {"paires_plne": 0, "sites_inondes": "S0051"})
+    assert une_seule["kpis"]["sites_inondes"] == "S0051"
+    assert "S0051" in set(s0["tables"]["abris"]["abri"])  # Charles Nicolle, abri en S0
+    assert "S0051" not in set(s5["tables"]["abris"]["abri"])
+    assert s5["kpis"]["sites_inondes"] == "S0051"  # S9999 n'est pas dans Tunis : ignoré
+    assert s5["kpis"]["nb_zones_sans_abri"] == 0
+    assert s5["kpis"]["temps_moyen_abri_min"] >= s0["kpis"]["temps_moyen_abri_min"]
+    # les temps de trajet ne changent pas : le site reste un carrefour du réseau
+    pd.testing.assert_frame_equal(s0["outputs"]["temps"], s5["outputs"]["temps"])
+
+
+def test_s5_chaine_m3_et_m8_coherents(tunis):
+    s5 = run_pipeline(tunis, {"m3": {"sites_interdits": ["S0051"]},
+                              "m8": {"sites_inondes": ["S0051"]}})
+    assert "S0051" not in set(s5["m3"]["outputs"]["bases"]["base"])
+    assert "S0051" not in set(s5["m8"]["tables"]["abris"]["abri"])

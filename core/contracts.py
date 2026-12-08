@@ -47,6 +47,7 @@ class ModuleResult(TypedDict):
     kpis: dict
     outputs: dict
 
+
 # Pour chaque module : ses sorties, et pour chaque sortie ses colonnes et types.
 # "dict" = dictionnaire Python (pas un DataFrame), avec ses clés obligatoires.
 CONTRACTS = {
@@ -83,7 +84,7 @@ CONTRACTS = {
         "isolees": {
             # zone = identifiant de ZONE ("Z0001"), pas de nœud
             "colonnes": {"zone": str},
-            "utilise_par": ["m3", "m4"],
+            "utilise_par": ["m3", "m4", "m7"],
         },
     },
     "m2": {  # Capteurs (PLNE)

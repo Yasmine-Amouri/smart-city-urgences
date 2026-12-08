@@ -701,3 +701,155 @@ python -m pytest -q tests/test_m6_model.py
 python -m streamlit run app/Home.py   # puis la page « 6 Energie »
 ```
 > **Identifiants :** les mocks utilisent `S01` à `S06` (même format que `m2_sites.csv`). Avec les vraies données, les postes suivront le format de `core/contracts.py` : `S0001` pour un site, ou un nœud `N2323`, avec la correspondance dans `data/base/nodes.csv`.
+
+# Module M8 — Théorie des graphes : réseau routier inondé (Dijkstra, BFS, PLNE)
+
+**Auteur :** Nour · **Détail complet (définitions, trace de Dijkstra, preuve, résultats, limites) :** [`report/m8_evacuation.md`](report/m8_evacuation.md)
+
+## Objectif
+
+L'inondation coupe ou ralentit des routes. M8 représente la ville comme un **graphe
+orienté pondéré** et en tire ce dont les autres modules ont besoin :
+
+- les **temps et distances de trajet** entre tous les lieux, malgré l'eau (→ M3, M4, M5, M7) ;
+- les **zones isolées**, coupées du centre de commandement (→ M3, M4, M7) ;
+- pour chaque zone, l'**abri le plus proche** et l'itinéraire d'évacuation (page 8, KPI des scénarios).
+
+M8 tourne en premier, juste après M1 : sans lui, il n'y a ni bases, ni tournées, ni planning.
+
+Notions : graphe, plus court chemin (**Dijkstra**, codé à la main avec `heapq`),
+connexité (**BFS**), et le même plus court chemin écrit en **PLNE** et résolu par Gurobi
+pour faire le lien avec le CH3.
+
+## Fichiers M8
+
+| Fichier | Rôle |
+|---|---|
+| `modules/m8_evacuation/graphe.py` | Construit le graphe inondé (dictionnaire d'adjacence) : routes ralenties ou coupées. |
+| `modules/m8_evacuation/dijkstra.py` | Dijkstra (file de priorité `heapq`) et reconstruction du chemin. |
+| `modules/m8_evacuation/bfs.py` | Parcours en largeur (zones atteignables). |
+| `modules/m8_evacuation/plne.py` | Plus court chemin en PLNE (Gurobi), relaxation linéaire, comparaison avec Dijkstra. |
+| `modules/m8_evacuation/model.py` | `solve()` : temps, chemins, zones isolées, abris, vérification PLNE, KPI. |
+| `modules/m8_evacuation/carte.py` | Carte Folium : routes inondées, routes coupées, itinéraires, abris. |
+| `app/pages/8_Evacuation.py` | Page Streamlit : paramètres de crue, KPI, carte, trajet avant/après, abris, export Excel. |
+| `tests/test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 38 tests (modèle, PLNE, page). |
+| `report/m8_evacuation.md` | Chapitre du rapport. |
+
+M8 n'a pas de fichier de données propre : il lit `data/base/nodes.csv` et
+`data/base/roads.csv` (ou la ville fictive `data/mocks/nodes.csv`, `roads.csv`).
+
+## Données d'entrée
+
+| Entrée | Colonnes utilisées | Utilisation |
+|---|---|---|
+| `nodes` (lieux sélectionnés, ex. un gouvernorat) | `node`, `nom`, `type`, `zone`, `site`, `population` | paires de lieux, centre de commandement (zone la plus peuplée), abris |
+| `roads` (réseau **complet**) | `origine`, `destination`, `temps_min`, `distance_km`, `inondee`, `bidirectionnel` | arcs du graphe ; une route à double sens donne deux arcs |
+| `nodes_reseau` (facultatif) | `node`, `risque` | risque des deux bouts de chaque route, pour `risque_coupure` |
+
+Le réseau routier n'est **jamais filtré** par gouvernorat : un trajet entre deux zones
+de Tunis peut passer par l'Ariana. Seuls les lieux (paires de départ et d'arrivée) sont
+filtrés. Sur Tunis : graphe de **2 538 nœuds et 12 852 arcs**, 40 zones et 8 sites.
+
+## Modélisation
+
+**Graphe** `G = (V, A)` : `V` = zones, sites et carrefours ; un arc `u → v` par sens de
+circulation, pondéré par son temps de parcours (min). L'inondation agit sur les arcs
+`inondee = 1` :
+
+| Paramètre | Effet |
+|---|---|
+| `facteur_inondation` (1,5) | temps d'un arc inondé × facteur (route ralentie) |
+| `routes_coupees` (False) | `True` : **tous** les arcs inondés sont supprimés |
+| `risque_coupure` (None) | ex. `10` : un arc inondé est supprimé seulement si ses **deux bouts** ont un risque ≥ 10 ; les autres sont ralentis. Prime sur `routes_coupees`. |
+
+**Plus courts chemins.** Dijkstra est lancé depuis chaque lieu sélectionné :
+complexité `O((|V| + |A|) log |V|)` par source. Une paire absente de `temps` = aucune route.
+
+**Zones isolées.** Une équipe doit pouvoir **aller** dans la zone depuis le centre **et en
+revenir**. On fait deux BFS depuis le centre : sur le graphe (zones atteignables) et sur
+le graphe inversé (zones qui peuvent rejoindre le centre). Une zone est isolée si elle
+manque à l'un des deux.
+
+**Vérification en PLNE** (pour les `paires_plne` trajets les plus longs depuis le centre) :
+
+```
+variables    x(u,v) ∈ {0, 1}          1 si l'arc u → v est emprunté
+objectif     min Σ temps(u,v) · x(u,v)
+contraintes  Σ x(n,v) − Σ x(u,n) = 1 si n = o ; −1 si n = d ; 0 sinon   (pour tout nœud n)
+```
+
+La relaxation linéaire (`0 ≤ x ≤ 1`) donne déjà une solution entière : la matrice
+d'incidence nœuds-arcs est totalement unimodulaire. La licence gratuite de Gurobi
+limitant le modèle à 2 000 variables, il est résolu sur un sous-graphe (≤ 1 800 arcs)
+qui contient le chemin de Dijkstra : l'optimum est donc le même que sur le graphe complet.
+
+**Abris.** Pour chaque zone, le site le plus rapide à rejoindre (sens zone → abri). Par
+défaut, seuls les sites qui peuvent accueillir des évacués (hôpitaux, centres de santé,
+protection civile, casernes…), reconnus par leur nom (`abris_par_type`) : 185 sites sur
+216. `abris="tous"` ou une liste d'identifiants pour choisir. Un site de
+`sites_inondes` (scénario S5) n'est jamais un abri.
+
+## Interface d'appel et sorties
+
+```python
+from core.pipeline import charger_donnees
+from modules.m8_evacuation.model import solve
+
+data = charger_donnees("Tunis")          # nodes, roads, nodes_reseau
+res = solve(data, {}, {"risque_coupure": 10, "facteur_inondation": 2.0})
+res["outputs"]["temps"]     # origine, destination, temps_min, distance_km  -> M3, M4, M5, M7
+res["outputs"]["chemins"]   # origine, destination, chemin ("N0001>N0420>...")
+res["outputs"]["isolees"]   # zone                                          -> M3, M4, M7
+```
+
+`upstream` n'est pas utilisé (M8 n'a pas de module amont). `params` : voir
+`PARAMS_DEFAUT` dans `model.py` (`facteur_inondation`, `routes_coupees`,
+`risque_coupure`, `centre_node`, `paires_plne`, `abris`, `sites_inondes`).
+`check_outputs("m8", outputs)` vérifie le contrat. `status` vaut toujours `optimal`
+(Dijkstra est exact) et `objective` vaut `None` (un problème par paire, pas un objectif unique).
+
+Tables affichées : `temps`, `chemins`, `accessibilite`, `abris`, `verification_plne`.
+KPI principaux : `nb_routes_coupees`, `nb_zones_isolees`, `nb_paires_reliees`,
+`temps_moyen_min`, `temps_max_min`, `temps_moyen_abri_min`, `nb_zones_sans_abri`,
+`verification_plne`.
+
+## Résultats
+
+| | Ville fictive (S0) | Tunis S0 | Tunis S1 proposé | Tunis S1 « tout couper » |
+|---|---|---|---|---|
+| Routes inondées : traitement | 3, ralenties × 1,5 | 2 217, ralenties × 1,5 | 484 coupées, autres × 2 | 2 217 coupées |
+| Zones isolées | 0 / 8 | 0 / 40 | **12 / 40** | 35 / 40 |
+| Trajets possibles | 182 | 2 256 | 1 260 | 186 |
+| Temps moyen / maximal | 22,5 / 50,0 min | 19,4 / 58,2 min | 27,6 / 79,4 min | 9,0 / 32,6 min |
+| Temps moyen jusqu'à l'abri | 7,0 min | 14,7 min | 19,3 min | 9,8 min |
+| Vérification PLNE | mêmes temps, relaxation entière | idem | idem | idem |
+| Temps de calcul | 0,1 s | 0,7 s | 0,4 s | 0,1 s |
+
+En « tout couper », le temps moyen **baisse** : les trajets devenus impossibles ne sont
+plus comptés. Le temps moyen se lit donc toujours avec le nombre de zones isolées (voir
+le rapport, §8.2, qui explique aussi pourquoi S1 a été redéfini).
+
+## Scénarios
+
+| Scénario | Paramètres M8 | Effet sur Tunis |
+|---|---|---|
+| S0 — référence | aucun (`facteur_inondation` 1,5) | 0 zone isolée |
+| S1 — crue centennale (proposé) | `{"m8": {"risque_coupure": 10, "facteur_inondation": 2.0}}` | 12 zones isolées, temps moyen +42 % |
+| S5 — base inondée | `{"m3": {"sites_interdits": ["S0051"]}, "m8": {"sites_inondes": ["S0051"]}}` | l'hôpital Charles Nicolle n'est plus ni base (M3) ni abri (M8) ; ses 18 zones vont surtout à l'hôpital Aziza Othmana (temps moyen 14,7 → 15,2 min) |
+
+Pour S5, mettre **le même site** dans `m3.sites_interdits` et `m8.sites_inondes`, sinon
+M8 continue d'envoyer des évacués vers une base que M3 a fermée. Les identifiants de
+sites dépendent du gouvernorat (S0051 est à Tunis) ; un site hors du gouvernorat est ignoré.
+
+## Tests et page
+
+```bash
+python -m pytest -q tests/test_m8_model.py tests/test_m8_plne.py tests/test_page_m8.py
+python -m streamlit run app/Home.py   # puis la page « M8 · Réseau routier inondé »
+```
+
+Les tests vérifient : Dijkstra (sur Tunis) et le BFS contre `networkx`, les mêmes temps que la matrice provisoire de M3,
+la trace à la main du rapport, les routes coupées et ralenties, les zones isolées avec
+une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
+de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
+entre M3 et M8, et la page Streamlit (`AppTest`).
