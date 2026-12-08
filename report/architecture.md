@@ -93,6 +93,8 @@ Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le g
 3. **Exécution dans l'ordre** : chaque module reçoit `upstream` sous **deux formes à la fois**, rangé par module (`upstream["m3"]["bases"]`) et à plat (`upstream["bases"]`). Les deux marchent parce que chaque nom de sortie est unique dans le contrat ; le pipeline lève une erreur si deux modules produisent une sortie du même nom.
 4. **Résumé** (`resume`) : un tableau module / statut / objectif / temps de calcul / erreur, pour l'accueil et le tableau de bord.
 
+**Règles de cohérence entre modules.** `fusionner_params` complète les paramètres d'un scénario par les valeurs par défaut, puis applique les règles qui relient deux modules. Exemple (S5) : un site interdit dans M3 est recopié comme site inondé dans M8, pour que M8 n'envoie plus d'évacués vers une base fermée ; un scénario n'a donc qu'à écrire `{"m3": {"sites_interdits": ["S0051"]}}`.
+
 **Un module absent ou en erreur ne bloque pas la chaîne.** Si `model.py` ne définit pas encore `solve`, le statut devient `non_implemente` ; si `solve` lève une exception, le statut devient `erreur` avec le message. Les modules suivants tournent sans ses sorties. Cela a permis d'intégrer les modules un par un, au fur et à mesure.
 
 **Préparation propre à un module.** M5 a besoin de distances et de livraisons. Le pipeline les prépare (`_preparer_m5`) : il passe les kilomètres calculés par M8 et, avec une flotte de plusieurs véhicules, les quantités à livrer calculées par M3 (`approvisionnement_exact`). Pour la démonstration à un seul camion, il choisit la première base ouverte par M3 et des zones qui lui sont affectées et **atteignables dans les deux sens** (aller et retour, d'après les temps de M8), dans la limite de la capacité du véhicule.
@@ -155,11 +157,11 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**128 tests** (`python -m pytest -q`) :
+**131 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
-| `test_pipeline.py` | 14 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, erreur si deux sorties ont le même nom, chaîne réelle sur Tunis |
+| `test_pipeline.py` | 17 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, règle S5 (site interdit dans M3 inondé pour M8), erreur si deux sorties ont le même nom, chaîne réelle sur Tunis |
 | `test_m1_model.py`, `test_mock_m1.py` | 3 | M1 |
 | `test_m2_model.py` | 1 | M2 |
 | `test_m3_model.py`, `test_mock_m3.py` | 37 | M3 (PLNE, Kruskal comparé à networkx, scénarios) |

@@ -835,11 +835,13 @@ le rapport, §8.2, qui explique aussi pourquoi S1 a été redéfini).
 |---|---|---|
 | S0 — référence | aucun (`facteur_inondation` 1,5) | 0 zone isolée |
 | S1 — crue centennale (proposé) | `{"m8": {"risque_coupure": 10, "facteur_inondation": 2.0}}` | 12 zones isolées, temps moyen +42 % |
-| S5 — base inondée | `{"m3": {"sites_interdits": ["S0051"]}, "m8": {"sites_inondes": ["S0051"]}}` | l'hôpital Charles Nicolle n'est plus ni base (M3) ni abri (M8) ; ses 18 zones vont surtout à l'hôpital Aziza Othmana (temps moyen 14,7 → 15,2 min) |
+| S5 — base inondée | `{"m3": {"sites_interdits": ["S0051"]}}` (le pipeline en déduit `m8.sites_inondes`) | l'hôpital Charles Nicolle n'est plus ni base (M3) ni abri (M8) ; ses 18 zones vont surtout à l'hôpital Aziza Othmana (temps moyen 14,7 → 15,2 min) |
 
-Pour S5, mettre **le même site** dans `m3.sites_interdits` et `m8.sites_inondes`, sinon
-M8 continue d'envoyer des évacués vers une base que M3 a fermée. Les identifiants de
-sites dépendent du gouvernorat (S0051 est à Tunis) ; un site hors du gouvernorat est ignoré.
+Pour S5, il suffit d'interdire le site dans M3 : `fusionner_params` (`core/pipeline.py`)
+recopie `m3.sites_interdits` dans `m8.sites_inondes`, pour que M8 n'envoie plus d'évacués
+vers une base que M3 a fermée. Un scénario peut tout de même fixer `m8.sites_inondes`
+lui-même. Les identifiants de sites dépendent du gouvernorat (S0051 est à Tunis) ; un site
+hors du gouvernorat est ignoré.
 
 ## Tests et page
 

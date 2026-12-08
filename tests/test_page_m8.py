@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from core.pipeline import BASE, charger_donnees
+from core.pipeline import BASE, charger_donnees, fusionner_params
 from modules.m8_evacuation.carte import carte_evacuation, positions
 from modules.m8_evacuation.model import solve
 
@@ -86,7 +86,7 @@ def test_page_choix_des_abris():
 # --------------------------------------------------------------------------- #
 def _execution(gouvernorat: str, scenario: str, params: dict) -> dict:
     """Ce que l'accueil range dans st.session_state["pipeline"] (seul M8 est utile ici)."""
-    m8 = solve(charger_donnees(gouvernorat), {}, params.get("m8", {}))
+    m8 = solve(charger_donnees(gouvernorat), {}, fusionner_params(params)["m8"])
     return {"gouvernorat": gouvernorat, "scenario": scenario, "params": params,
             "resultats": {"m8": m8}}
 
@@ -125,7 +125,7 @@ def test_page_suit_le_facteur_et_le_gouvernorat_de_l_accueil():
 
 
 def test_page_s5_site_inonde_de_l_accueil():
-    s5 = {"m3": {"sites_interdits": ["S0051"]}, "m8": {"sites_inondes": ["S0051"]}}
+    s5 = {"m3": {"sites_interdits": ["S0051"]}}  # M8 suit grâce au pipeline
     at = _page_apres_accueil(_execution("Tunis", "S5", s5))
     assert at.sidebar.multiselect[1].value == ["S0051"]
     assert any("Charles Nicolle" in c.value for c in at.caption if "Sites inondés" in c.value)

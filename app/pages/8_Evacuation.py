@@ -26,6 +26,7 @@ if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
 from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
+from core.pipeline import fusionner_params  # noqa: E402
 from modules.m8_evacuation.carte import (COULEUR_ABRI, COULEUR_ACCESSIBLE,  # noqa: E402
                                          COULEUR_APRES,
                                          COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
@@ -76,7 +77,8 @@ def _m8(source: str, gouvernorat: str, facteur: float, toutes_coupees: bool, cou
 
 # ---- Scénario lancé depuis l'accueil (« Tout résoudre ») --------------------
 execution = st.session_state.get("pipeline") or {}
-accueil = (execution.get("params") or {}).get("m8") or {}  # paramètres M8 du scénario
+# Paramètres M8 réellement utilisés par la chaîne (mêmes règles que run_pipeline, ex. S5)
+accueil = fusionner_params(execution.get("params"))["m8"] if execution else {}
 if accueil.get("risque_coupure") is not None:
     crue_accueil = "s1"
 elif accueil.get("routes_coupees"):
@@ -203,8 +205,8 @@ with st.sidebar:
         "Sites inondés (scénario S5)", sites_sel["site"].tolist(),
         default=[s for s in accueil.get("sites_inondes") or [] if s in set(sites_sel["site"])],
         format_func=lambda s: sites_sel.set_index("site").at[s, "nom"],
-        help="Une base de secours inondée ne sert plus d'abri. Mettre le même site dans "
-             "les sites interdits de M3 (page 3)."))
+        help="Une base de secours inondée ne sert plus d'abri. Dans « Tout résoudre », "
+             "les sites interdits de M3 sont automatiquement inondés ici."))
     afficher_routes = st.checkbox("Dessiner les routes sur la carte", True,
                                   help="Décocher si la carte est lente.")
 

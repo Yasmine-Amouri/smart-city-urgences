@@ -306,3 +306,7 @@ def test_s5_chaine_m3_et_m8_coherents(tunis):
                               "m8": {"sites_inondes": ["S0051"]}})
     assert "S0051" not in set(s5["m3"]["outputs"]["bases"]["base"])
     assert "S0051" not in set(s5["m8"]["tables"]["abris"]["abri"])
+    # S5 tel que le plan le décrit (seulement M3) : le pipeline l'applique aussi à M8
+    s5_m3 = run_pipeline(tunis, {"m3": {"sites_interdits": ["S0051"]}})
+    assert "S0051" not in set(s5_m3["m8"]["tables"]["abris"]["abri"])
+    assert s5_m3["m8"]["kpis"]["sites_inondes"] == "S0051"
