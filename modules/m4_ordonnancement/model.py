@@ -26,7 +26,7 @@ Sortie : dict {status, objective, tables, kpis, outputs} ; outputs["planning"] r
         core/contracts.py.
 """
 
-""""RQ: construction des interventions à partir des zones (population × risque) et des équipes à partir des bases"""
+# RQ : interventions construites à partir des zones (population × risque), équipes à partir des bases.
 from __future__ import annotations
 
 import math
