@@ -80,8 +80,9 @@ with st.expander("Données", expanded=False):
     st.caption(f"{(selection['type'] == 'zone').sum()} zones et "
                f"{(selection['type'] == 'site').sum()} sites sélectionnés. Les chemins sont "
                f"calculés sur le réseau routier complet ({len(roads)} routes dont "
-               f"{nb_inondees} inondées), sinon le graphe serait coupé aux limites du "
-               "gouvernorat.")
+               f"{nb_inondees} inondées)"
+               + (", sinon le graphe serait coupé aux limites du gouvernorat." if source == REEL
+                  else "."))
 
 zones = selection[selection["type"] == "zone"].sort_values("population", ascending=False)
 noms = tous.set_index("node")["nom"].to_dict()  # aussi les carrefours hors sélection
@@ -122,6 +123,7 @@ KPI_LIBELLES = {
     "temps_moyen_abri_min": "Temps moyen jusqu'à l'abri (min)",
     "temps_max_abri_min": "Temps maximal jusqu'à l'abri (min)",
     "nb_zones_sans_abri": "Zones sans abri accessible",
+    "sites_inondes": "Sites inondés (retirés des abris)",
 }
 
 

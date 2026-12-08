@@ -5,9 +5,10 @@ modules ont besoin, malgré les routes inondées :
 - temps   : temps (et distance) de trajet entre chaque paire de lieux
             sélectionnés -> M3, M4, M5, M7 ;
 - chemins : itinéraire correspondant (nœuds séparés par ">") -> cartes ;
-- isolees : zones coupées du centre de commandement -> M3, M4 ;
+- isolees : zones coupées du centre de commandement -> M3, M4, M7 ;
 - tables["abris"] : itinéraire de chaque zone vers l'abri le plus proche (carte, KPI
-            « temps d'accès aux abris » des scénarios).
+            « temps d'accès aux abris » des scénarios). Un site inondé
+            (params["sites_inondes"], scénario S5) ne sert plus d'abri.
 
 Méthodes : Dijkstra (dijkstra.py) et BFS (bfs.py), codés à la main.
 Vérification : le même plus court chemin écrit en PLNE et résolu par Gurobi
@@ -45,6 +46,8 @@ PARAMS_DEFAUT = {
                                 # risque >= 10 sont coupées, les autres ralenties (proposition S1)
     "abris": None,              # None = sites qui peuvent accueillir (abris_par_type) ;
                                 # "tous" = tous les sites ; ou une liste d'identifiants
+    "sites_inondes": [],        # S5 : sites inondés (ex. ["S0050"]), retirés des abris.
+                                # Mettre la même liste dans m3.sites_interdits.
 }
 
 # Option 2 (en attendant l'avis du groupe) : un abri doit avoir des locaux et du
@@ -85,11 +88,12 @@ COLONNES_ABRIS = ["zone", "node", "nom", "abri", "abri_node", "abri_nom", "temps
 
 
 def _abris(nodes: pd.DataFrame, df_temps: pd.DataFrame, df_chemins: pd.DataFrame,
-           abris) -> pd.DataFrame:
+           abris, inondes=()) -> pd.DataFrame:
     """Pour chaque zone, l'abri le plus rapide à rejoindre (sens zone -> abri : on évacue).
 
     Les données n'ont pas de type « abri » : par défaut, les sites qui peuvent
     accueillir (abris_par_type) ; abris="tous" pour tous les sites, ou une liste.
+    Les sites inondés (scénario S5) sont ensuite retirés, quel que soit ce choix.
     Une zone sans aucun abri atteignable garde abri = None.
     """
     zones = nodes[nodes["type"] == "zone"][["zone", "node", "nom"]]
@@ -100,6 +104,7 @@ def _abris(nodes: pd.DataFrame, df_temps: pd.DataFrame, df_chemins: pd.DataFrame
         sites = sites[sites["site"].isin(abris_par_type(sites))]
     elif abris != "tous":
         sites = sites[sites["site"].isin(abris)]
+    sites = sites[~sites["site"].isin(list(inondes))]
     vers_site = dict(zip(sites["node"], sites["site"]))
     noms = dict(zip(sites["node"], sites["nom"]))
 
@@ -110,6 +115,14 @@ def _abris(nodes: pd.DataFrame, df_temps: pd.DataFrame, df_chemins: pd.DataFrame
     plus_proche["abri"] = plus_proche["abri_node"].map(vers_site)
     plus_proche["abri_nom"] = plus_proche["abri_node"].map(noms)
     return zones.merge(plus_proche, on="node", how="left")[COLONNES_ABRIS].reset_index(drop=True)
+
+
+def _sites_inondes(nodes: pd.DataFrame, demandes) -> list:
+    """Sites inondés (S5) présents dans la sélection ; un seul identifiant est accepté aussi."""
+    if isinstance(demandes, str):
+        demandes = [demandes]
+    presents = set(nodes["site"].dropna()) if "site" in nodes.columns else set()
+    return [s for s in (demandes or []) if s in presents]
 
 
 def _verifier_plne(graphe, centre: str, df_temps: pd.DataFrame, n: int):
@@ -213,7 +226,8 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
     check_outputs("m8", outputs)
 
     # ---- Évacuation : chaque zone vers l'abri le plus proche -----------------
-    df_abris = _abris(nodes, df_temps, df_chemins, p["abris"])
+    inondes = _sites_inondes(nodes, p["sites_inondes"])
+    df_abris = _abris(nodes, df_temps, df_chemins, p["abris"], inondes)
     t_abri = df_abris["temps_min"].dropna()
 
     # ---- Vérification de Dijkstra par la PLNE (Gurobi) ----------------------
@@ -235,6 +249,7 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
         "temps_moyen_abri_min": float(t_abri.mean()) if len(t_abri) else None,
         "temps_max_abri_min": float(t_abri.max()) if len(t_abri) else None,
         "nb_zones_sans_abri": int(df_abris["abri"].isna().sum()),
+        "sites_inondes": ", ".join(inondes) if inondes else "aucun",
         "verification_plne": verif_plne,
         "temps_calcul_s": round(time.perf_counter() - debut, 3),
     }

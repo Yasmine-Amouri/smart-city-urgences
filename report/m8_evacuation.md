@@ -1,7 +1,7 @@
 # M8 — Réseau routier inondé (théorie des graphes + PLNE)
 
 **Responsable :** Nour · **Classe :** théorie des graphes (plus courts chemins, connexité) + PLNE (plus court chemin, CH3)
-**Code :** `modules/m8_evacuation/` (`graphe.py`, `dijkstra.py`, `bfs.py`, `plne.py`, `model.py`, `carte.py`) · **Page :** `app/pages/8_Evacuation.py` · **Tests :** `tests/test_m8_model.py`, `tests/test_m8_plne.py`, `tests/test_page_m8.py` (35 tests)
+**Code :** `modules/m8_evacuation/` (`graphe.py`, `dijkstra.py`, `bfs.py`, `plne.py`, `model.py`, `carte.py`) · **Page :** `app/pages/8_Evacuation.py` · **Tests :** `tests/test_m8_model.py`, `tests/test_m8_plne.py`, `tests/test_page_m8.py` (38 tests)
 
 > M8 tourne **en premier**, juste après M1 : les temps de trajet qu'il calcule servent à M3, M4, M5 et M7. Les résultats ci-dessous sont calculés sur les **données réelles** (`data/base/`), filtrées par gouvernorat avec `core/loader.py` (40 zones, 8 sites), et sur la **ville fictive** (`data/mocks/`) pour les tests.
 
@@ -192,6 +192,8 @@ Le plan demande « l'itinéraire de chaque zone vers l'abri le plus proche, affi
 
 En S1, les 12 zones sans abri accessible sont **exactement les 12 zones isolées** (`test_abris_tunis_s0_et_s1`) : une zone coupée du centre l'est aussi de tous les abris de la sélection.
 
+**Scénario S5 : un site inondé.** Le paramètre `sites_inondes` retire un site des abris, quel que soit le choix des abris. Il doit contenir le même site que `sites_interdits` de M3 : sinon M3 ferme la base mais M8 y envoie encore des évacués (`test_s5_chaine_m3_et_m8_coherents`). Le site reste un carrefour du réseau routier : les temps de trajet ne changent pas, seul le choix de l'abri change. À Tunis, sans l'hôpital Charles Nicolle (S0051, abri de 18 zones et plus grande base de M3), 17 de ses zones vont à l'hôpital Aziza Othmana (S0050) et 1 à la caserne de pompiers (S0001) : le temps moyen jusqu'à l'abri passe de 14,7 à 15,2 min (maximum 28,0 → 28,5 min), aucune zone ne reste sans abri.
+
 **Limite.** Chaque zone va à l'abri le plus proche, **sans limite de capacité** : à Tunis, l'hôpital Charles Nicolle accueille 18 zones. Une version avec capacités serait un problème d'**affectation** (PLNE : chaque zone affectée à un abri, population accueillie ≤ capacité, minimiser le temps d'évacuation total), envisagé en perspective (§10).
 
 ## 8. Résultats et scénarios
@@ -278,3 +280,4 @@ Sur la ville fictive (14 lieux, 17 routes dont 3 inondées), aucune zone n'est i
 4. Crue centennale (S1 proposé) : routes inondées coupées si leurs deux extrémités ont un risque ≥ 10 (484 routes), les autres × 2. Les sites ont un risque 0 : une route qui mène à un site n'est jamais coupée.
 5. Abris : sites qui peuvent accueillir des évacués, d'après leur nom (185 sur 216), sans limite de capacité.
 6. Vérification PLNE : les 3 trajets les plus longs depuis le centre, sur un sous-graphe de 1 800 arcs au plus.
+7. Base inondée (S5) : le site n'est plus un abri, mais ses routes restent ouvertes (il sert encore de carrefour). Le même site doit être interdit dans M3.
