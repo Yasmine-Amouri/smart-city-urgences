@@ -1,4 +1,4 @@
-"""M5 : tournée de ravitaillement d'un véhicule au départ d'une base ouverte."""
+"""M5 : tournées de ravitaillement au départ des bases ouvertes."""
 
 import math
 
@@ -9,47 +9,28 @@ from gurobipy import GRB
 from core.contracts import check_outputs
 from core.loader import validate_columns
 
-
-def _nombre_non_negatif(valeur, libelle: str) -> float:
-    try:
-        nombre = float(valeur)
-    except (TypeError, ValueError) as erreur:
-        raise ValueError(f"M5 : {libelle} doit être un nombre fini et positif ou nul.") from erreur
-    if not math.isfinite(nombre) or nombre < 0:
-        raise ValueError(f"M5 : {libelle} doit être un nombre fini et positif ou nul.")
-    return nombre
-
-
-def _distances_utiles(table: pd.DataFrame, noeuds: list[str]) -> dict[tuple[str, str], float]:
-    validate_columns(table, ["origine", "destination", "distance_km"], "distances")
-    paires = table.loc[
-        table["origine"].isin(noeuds)
-        & table["destination"].isin(noeuds)
-        & table["origine"].ne(table["destination"]),
-        ["origine", "destination", "distance_km"],
-    ]
-    if paires.duplicated(["origine", "destination"]).any():
-        raise ValueError("M5 : plusieurs distances existent pour une même paire orientée.")
-    return {
-        (origine, destination): _nombre_non_negatif(distance, f"la distance {origine} → {destination}")
-        for origine, destination, distance in paires.itertuples(index=False, name=None)
-    }
+from .entrees import bases_ouvertes, distances_utiles, noeud_depot, nombre_non_negatif
+from .flotte import solve_flotte
 
 
 def solve(data: dict, upstream: dict, params: dict) -> dict:
-    """Résout une tournée à un véhicule et renvoie les sorties communes de M5.
+    """Résout une tournée à un véhicule ou un plan de tournées pour une flotte.
 
     ``data["nodes"]`` vient du jeu partagé. ``data["distances"]`` contient les
     paires orientées de nœuds (origine, destination, distance_km), calculées
     en amont. Une paire absente représente un trajet indisponible.
     Les bases ouvertes de M3 sont dans ``upstream["m3"]["bases"]`` ou
-    ``upstream["bases"]``. Les points sont choisis pour cette tournée sans
-    appliquer l'affectation zone–base de M3 à ce stade.
+    ``upstream["bases"]``.
 
-    Paramètres : base (identifiant de site), points (identifiants de nœuds
-    de livraison), vehicule, capacite_t, kwh_par_km, et limite_temps_s
-    (60 par défaut). La base apparaît au début et à la fin de la tournée.
+    Avec ``data["flotte"]`` (vehicule, base, capacite_t, kwh_par_km),
+    fournir ``data["approvisionnement"]`` (zone, base, tonnes).
+    Sinon, le mode à un véhicule prend base, points, vehicule, capacite_t
+    et kwh_par_km dans params. Les deux modes acceptent limite_temps_s
+    (60 par défaut). La base apparaît au début et à la fin de chaque tournée.
     """
+    if "flotte" in data:
+        return solve_flotte(data, upstream, params)
+
     base = params["base"]
     vehicule = params["vehicule"]
     points = params["points"]
@@ -65,28 +46,21 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     ):
         raise ValueError("M5 : fournissez une liste non vide de nœuds de livraison distincts.")
 
-    bases = upstream.get("m3", {}).get("bases", upstream.get("bases"))
-    if bases is None:
-        raise ValueError("M5 : la liste des bases ouvertes de M3 est absente.")
-    validate_columns(bases, ["base"], "bases")
-    if not bases["base"].eq(base).any():
+    if base not in bases_ouvertes(upstream):
         raise ValueError(f"M5 : la base {base} n'est pas ouverte.")
 
     nodes = data["nodes"]
     validate_columns(nodes, ["node", "type", "site", "demande_vivres_t"], "nodes")
-    depots = nodes.loc[nodes["type"].eq("site") & nodes["site"].eq(base), "node"]
-    if len(depots) != 1 or not isinstance(depots.iloc[0], str) or not depots.iloc[0]:
-        raise ValueError(f"M5 : la base {base} doit correspondre à un seul nœud du réseau.")
-    depot = depots.iloc[0]
+    depot = noeud_depot(nodes, base)
     livraisons = nodes.loc[nodes["type"].eq("zone") & nodes["node"].isin(points)]
     if depot in points or len(livraisons) != len(points) or livraisons["node"].duplicated().any():
         raise ValueError("M5 : chaque point doit identifier une seule zone de livraison hors dépôt.")
 
-    capacite = _nombre_non_negatif(params["capacite_t"], "la capacité (t)")
-    taux_energie = _nombre_non_negatif(params["kwh_par_km"], "la consommation (kWh/km)")
-    limite_temps = _nombre_non_negatif(params.get("limite_temps_s", 60), "la limite de temps (s)")
+    capacite = nombre_non_negatif(params["capacite_t"], "la capacité (t)")
+    taux_energie = nombre_non_negatif(params["kwh_par_km"], "la consommation (kWh/km)")
+    limite_temps = nombre_non_negatif(params.get("limite_temps_s", 60), "la limite de temps (s)")
     charge = math.fsum(
-        _nombre_non_negatif(demande, f"la demande de {noeud} (t)")
+        nombre_non_negatif(demande, f"la demande de {noeud} (t)")
         for noeud, demande in zip(livraisons["node"], livraisons["demande_vivres_t"])
     )
     # Une seule tournée emporte toute la demande au départ du dépôt.
@@ -94,7 +68,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         raise ValueError(f"M5 : la demande totale ({charge:g} t) dépasse la capacité ({capacite:g} t).")
 
     noeuds = [depot, *points]
-    distances = _distances_utiles(data["distances"], noeuds)
+    distances = distances_utiles(data["distances"], noeuds)
 
     with gp.Model("m5_tournee_ravitaillement") as modele:
         modele.Params.TimeLimit = limite_temps

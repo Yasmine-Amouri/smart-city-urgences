@@ -22,10 +22,37 @@ python -m streamlit run app/Home.py
 Sous Windows, créez l’environnement avec `py -3.11 -m venv .venv`, puis
 utilisez `.\.venv\Scripts\python.exe` pour les commandes Python du bloc.
 
+### Démonstration M5
+
 Sur l’accueil Streamlit, ouvrez **M5 — Calculer une tournée de ravitaillement**.
-Le cas fictif par défaut livre **29,0 t** depuis S02 sur **58,5 km**, pour
-**70,2 kWh** avec le camion et le taux de consommation du test.
-Pour exécuter uniquement les tests de M5, lancez `python -m pytest -q tests/test_m5_model.py`.
+
+- **Un véhicule** est le mode par défaut. Le cas fictif livre **29,0 t** depuis S02
+  sur **58,5 km** et consomme **70,2 kWh**.
+- Dans la barre latérale, choisissez **Flotte de démonstration**, puis cliquez sur
+  **Calculer les tournées de la flotte**. Lors de l’essai de référence sur la ville
+  fictive, **5 camions** livrent **81,0 t** sur **92,8 km** et consomment
+  **112,7 kWh** au total. Utilisez **Véhicule à afficher** pour voir son trajet,
+  l’ordre de ses arrêts et les tonnes livrées.
+
+Le mode flotte utilise les quantités calculées par M3 et les chemins de M8.
+Une autre répartition optimale des quantités par M3 peut modifier les tournées.
+Le [rapport M5](report/m5_tournees.md#intégration) décrit le scénario et sa
+reproduction depuis Python.
+
+Pour vérifier les deux modèles de tournées et leur intégration au pipeline,
+lancez les tests suivants depuis la racine du dépôt.
+
+```bash
+python -m pytest -q tests/test_m5_model.py tests/test_m5_flotte.py tests/test_pipeline.py
+```
+
+L’accueil propose aussi **Tout résoudre** : choisissez un gouvernorat et un scénario
+(S0 à S5), et toute la chaîne M1 → M8 → M2 → M3 → M4 → M6 → M5 → M7 s’exécute. Ouvrez
+ensuite **M7 · Bornes de recharge** : sur la ville fictive, la page ouvre 3 stations et
+4 bornes pour **112 000 DT** et recharge 100 % des **670,2 kWh** demandés.
+Pour exécuter uniquement les tests de M7, lancez `python -m pytest -q tests/test_m7_model.py`.
+
+La page **M1 — Budget** est accessible dans le menu latéral sous **Budget**.
 
 ## Vérification Gurobi
 
@@ -57,8 +84,11 @@ licences Named-User et WLS ont des modalités de connexion différentes.
 | --- | --- |
 | [`data/mocks/`](data/mocks/) | CSV et JSON de la ville fictive, utilisés par les tests et la page M5. Les nœuds donnent les identifiants et coordonnées. Les routes donnent les distances en km, les temps en minutes et les indicateurs de sens et d’inondation. |
 | [`data/base/`](data/base/) | CSV du réseau tunisien. Le chargeur peut sélectionner un gouvernorat avec jusqu’à 40 zones et 8 sites candidats. |
+| [`data/synthetic/`](data/synthetic/) | Portefeuille M1 synthétique couvrant les zones réelles de `data/base/nodes.csv` ; coûts, scores d’impact et budgets sont des hypothèses de démonstration. |
 | [`core/contracts.py`](core/contracts.py) | Colonnes et unités des tables échangées entre modules. |
+| [`core/maps.py`](core/maps.py) | Fonction partagée `create_map()` pour afficher les zones, sites et résultats géographiques des modules dans une carte Folium. |
 | [`report/`](report/) | Formulations, hypothèses et résultats par module. |
+| [`core/ui.py`](core/ui.py) | Mise en page commune des pages Streamlit : en-tête, KPI, import de fichier, export, navigation. |
 
 # M1 — Allocation du budget de préparation
 
@@ -70,9 +100,11 @@ projet afin de maximiser la réduction estimée du risque d'inondation, tout en 
 le budget disponible, les bornes par catégorie et les montants minimums destinés aux
 zones à risque élevé.
 
-Les données fournies actuellement sont des **mocks provisoires inventés pour tester le
-format et le solveur**. Elles ne proviennent ni du PDF ni d'une estimation validée par
-l'équipe.
+La page et le pipeline M1 utilisent un **portefeuille synthétique** couvrant les zones
+locales de `data/base/nodes.csv`. Les identifiants, noms, populations et risques des zones
+viennent de ce fichier ; les projets, coûts, scores d'impact et paramètres budgétaires
+sont des hypothèses reproductibles, pas des montants officiels. Le petit portefeuille
+`data/mocks/` reste réservé aux tests.
 
 ## Fichiers M1
 
@@ -80,10 +112,13 @@ l'équipe.
 |---|---|
 | `modules/m1_budget/model.py` | Formule et résout le programme linéaire avec Gurobi. |
 | `modules/m1_budget/__init__.py` | Fichier d'initialisation du paquet M1 ; il est actuellement vide. |
-| `app/pages/1_Budget.py` | Page Streamlit : paramètres, curseur de budget, lancement du solveur, tableaux et graphiques. |
+| `app/pages/1_Budget.py` | Page Streamlit M1 : choix du gouvernorat, sélection des 40 zones prioritaires, budget, résolution et résultats. Elle utilise le portefeuille synthétique décrit ci-dessous. |
+| `core/maps.py` | Fournit `create_map()` aux pages qui affichent des résultats géographiques, notamment les pages Capteurs et Bases. La page Budget ne l'utilise pas : elle présente l'allocation sous forme de KPI, tableaux et graphiques. |
 | `core/contracts.py` | Définit et vérifie le format des sorties M1 attendues par les autres modules. |
-| `data/mocks/m1_projets.csv` | Entrée : projets, catégorie, zone, coût total et score de réduction du risque. |
-| `data/mocks/m1_budget.json` | Entrée : budget total, bornes budgétaires par catégorie et planchers par zone. |
+| `data/synthetic/m1_projets.csv` | Entrée régionale générée : cinq projets synthétiques par zone réelle, un par catégorie M1. |
+| `data/synthetic/m1_budget.json` | Hypothèses de démonstration : budget total, bornes par catégorie et seuil/plancher des zones prioritaires. |
+| `scripts/generate_m1_synthetic.py` | Génère de façon déterministe le portefeuille à partir des zones de `data/base/nodes.csv` ; commande : `python scripts/generate_m1_synthetic.py`. |
+| `data/mocks/m1_projets.csv`, `data/mocks/m1_budget.json` | Petit cas fictif conservé pour les tests du solveur. |
 | `data/mocks/m1_allocation.csv` | Mock de sortie : fraction financée et montant alloué à chaque projet. |
 | `data/mocks/m1_budgets.json` | Mock de sortie : budgets transmis aux modules aval. |
 | `tests/test_m1_model.py` | Teste le solveur M1 sur les fichiers d'entrée et les contraintes du modèle. |
@@ -92,6 +127,14 @@ l'équipe.
 `m1_projets.csv` est une entrée du solveur. `m1_allocation.csv` est un exemple de
 résultat. Le solveur calcule lui-même les fractions et montants à partir des entrées ; il
 ne lit pas le CSV de sortie mock.
+
+Le portefeuille synthétique contient actuellement 11 490 lignes : cinq catégories
+pour chacune des 2 298 zones locales. La page M1 et le pipeline filtrent ces projets sur
+les mêmes zones que `load_directory(..., gouvernorat=...)` (jusqu'à 40 zones par exécution).
+Les coûts sont déterministes et dépendent de la catégorie, de la population et du risque.
+Le score est un point d'impact synthétique proportionnel à `population × risque` et à un
+coefficient propre à la catégorie ; il ne représente pas un pourcentage mesuré de réduction.
+Les planchers de 5 000 DT s'appliquent aux zones sélectionnées de risque 9 ou 10.
 
 ## Données de démonstration
 
@@ -408,3 +451,253 @@ res = solve({"nodes": nodes, "roads": roads}, upstream, {"T_max_min": 30})
 python -m pytest tests/test_m3_model.py tests/test_mock_m3.py -v
 streamlit run app/Home.py   # puis la page « Bases » : ville fictive ou gouvernorat réel
 ```
+
+# Module M7 — Bornes de recharge des véhicules d'urgence (PLM, charge fixe)
+
+**Auteur :** Alaa · **Détail complet (modèle, résultats, relaxation, scénarios) :** [`report/m7_recharge.md`](report/m7_recharge.md)
+
+## Objectif
+
+Pendant l'inondation, les véhicules électriques doivent recharger là où l'électricité
+tient encore. M7 choisit **où ouvrir des stations de recharge**, **combien de bornes**
+installer dans chacune, puis **planifie la recharge** de chaque véhicule sur les
+12 périodes de 2 h de la crise. C'est le dernier maillon de la chaîne : il reçoit les
+sorties de M1, M8, M3, M6 et M5.
+
+Notion du cours : **contrainte de charge fixe `x ≤ M·y`** (CH3), l'exemple des
+« n usines » avec un coût d'installation, appliqué aux stations.
+
+## Fichiers M7
+
+| Fichier | Rôle |
+|---|---|
+| `modules/m7_recharge/model.py` | Formule et résout le PLM avec Gurobi ; analyse relaxation / arrondi / Branch and Bound. |
+| `app/pages/7_Recharge.py` | Page Streamlit : données (ville fictive ou gouvernorat réel), paramètres, KPI, carte, graphiques, export. |
+| `data/mocks/m7_params.json` | Entrée : tous les paramètres de M7 (coûts, puissance, prix, pénalités…). |
+| `data/mocks/m7_flotte.csv` | Entrée : flotte de secours rattachée à chaque base ouverte par M3. |
+| `data/mocks/m5_conso.csv` | Mock d'entrée : consommation du camion de M5 (V1, S02, 58,5 km, 70,2 kWh). |
+| `data/mocks/m6_puissance_dispo.csv` | Mock d'entrée : puissance disponible par poste (= site) et par période. |
+| `data/mocks/m7_stations.csv`, `m7_plan_recharge.csv` | Mocks de sortie pour le tableau de bord et les cartes. |
+| `tests/test_m7_model.py` | 13 tests du modèle. |
+| `report/m7_recharge.md` | Section du rapport. |
+
+## Données d'entrée
+
+| Entrée | Origine | Utilisation |
+|---|---|---|
+| `nodes` (sites : `capacite_borne_kw`, `cout_fixe_borne`) | données communes | sites candidats, coût d'ouverture, puissance de repli |
+| `budgets.B_recharge` | M1 | budget d'installation |
+| `temps` (`temps_min`, `distance_km`) | M8 | trajet aller-retour base → station |
+| `isolees` | M8 | site dans une zone isolée : pas de station |
+| `bases` | M3 | chaque base reçoit la flotte de `m7_flotte.csv` |
+| `puissance_dispo` (`poste`, `periode`, `kw_dispo`) | M6 | puissance au poste ; `poste` = identifiant de site (`S0001`) ou de nœud (`N2323`) |
+| `conso` (`vehicule`, `base`, `distance_km`, `kwh`) | M5 | énergie à recharger après la tournée |
+
+Toutes les entrées amont sont **optionnelles** : sans M6, la puissance vaut
+`capacite_borne_kw × profil_puissance × facteur_puissance` ; sans M8, la distance est
+estimée à vol d'oiseau × 1,3. Il faut seulement M3 ou M5 pour avoir des véhicules.
+
+Flotte par défaut (`m7_flotte.csv`) : par base, **2 ambulances** (45 kWh, à recharger
+en P1–P2, c'est-à-dire dans les 4 premières heures) et **1 véhicule d'équipe** (60 kWh,
+P3–P12). Le camion de M5 recharge à partir de la période qui suit son retour
+(distance / 40 km/h).
+
+## Formulation mathématique
+
+**Ensembles :** `S` sites candidats ; `V` véhicules ; `T = {1..12}` périodes de
+`Δ = 2 h` ; `A(v)` stations reliées par la route à la base de `v` ; `T(v)` fenêtre de
+recharge de `v`.
+
+**Variables de décision :**
+
+| Variable | Type | Sens |
+|---|---|---|
+| `y(s)` | binaire | ouvrir la station `s` |
+| `n(s)` | entière, `0..N_max` | nombre de bornes installées en `s` |
+| `z(v,s)` | binaire | le véhicule `v` recharge à la station `s` |
+| `w(v,s,t)` | binaire | `v` occupe une borne de `s` pendant la période `t` |
+| `e(v,s,t)` | continue ≥ 0 | énergie fournie à `v` en `s` pendant `t` (kWh) |
+| `q(s,t)` | continue ≥ 0 | énergie délivrée par `s` pendant `t` (kWh) |
+| `nf(v)`, `nr(v)` | continues ≥ 0 | énergie non fournie, véhicule sans station (écarts pénalisés) |
+
+### Objectif
+
+```text
+min  Σ f(s)·y(s) + c_b·Σ n(s)            installation (coût fixe + bornes)
+   + Σ π(t)·q(s,t)                        énergie, prix par période
+   + c_km·Σ d(v,s)·z(v,s)                 trajets pour aller recharger
+   + P_acc·Σ r(v,s)·z(v,s)                minutes au-delà du temps d'accès maximal
+   + P_kwh·Σ nf(v) + P_v·Σ nr(v)          écarts
+```
+
+### Contraintes
+
+```text
+(1)  Σ_s z(v,s) + nr(v) = 1                  une station par véhicule
+(2)  z(v,s) ≤ y(s)                           « si v recharge en s, alors s est ouverte »
+(3)  w(v,s,t) ≤ z(v,s)                       recharge seulement à sa station
+(4)  e(v,s,t) ≤ min(P_b, p_v)·Δ·w(v,s,t)      une borne par véhicule en charge
+(5)  Σ_{s,t} e(v,s,t) + nf(v) = b(v)         énergie fournie = consommation
+(6)  Σ_v w(v,s,t) ≤ n(s)                     pas plus de véhicules que de bornes
+(7)  q(s,t) = Σ_v e(v,s,t)
+(8)  q(s,t) ≤ P_b·Δ·n(s)                     puissance des bornes installées
+(9)  q(s,t) ≤ K(s,t)·Δ                       puissance disponible au poste (M6)
+(10) n(s) ≤ N_max·y(s),  n(s) ≥ y(s)         CHARGE FIXE
+(11) Σ f(s)·y(s) + c_b·Σ n(s) ≤ B_recharge   budget M1
+(12) y(s) = 0 si zone inondable (risque ≥ seuil), isolée (M8) ou site interdit (S5)
+```
+
+Binaires, entières et continues dans le même modèle : c'est un **PLM**.
+
+## Choix techniques
+
+- **Pénalités au lieu de contraintes dures** : `P_v = 10⁶ > P_kwh = 10⁴ DT/kWh >
+  P_acc = 5 000 DT/min`. Le modèle reste toujours réalisable, et ce qui manque
+  (budget, puissance) est chiffré et affiché au lieu de bloquer la chaîne, comme dans M3.
+- **« Station proche » en contrainte souple** : toutes les stations reliées sont
+  candidates et chaque minute au-delà de 20 min aller-retour est pénalisée. Interdire
+  un site retire seulement une option : l'optimum ne peut pas baisser. Une première
+  version ne gardait que les 3 stations les plus proches, et donnait un coût plus bas
+  en S5 qu'en S0.
+- **Une borne par véhicule et par période** (`w` binaire) : c'est ce qui donne un sens au
+  nombre de bornes `n(s)`, car deux ambulances qui doivent charger en même temps
+  demandent deux bornes.
+- **Licence Gurobi restreinte (2 000 variables)** : Tunis utilise 1 060 variables. Si
+  Gurobi refuse le modèle pour sa taille (erreur 10010), `solve()` garde moins de
+  stations candidates par véhicule et réessaie.
+- **Aucune donnée codée en dur** : paramètres dans `m7_params.json`, flotte dans
+  `m7_flotte.csv` ; la page permet de remplacer chaque fichier par un import.
+
+## Interface d'appel et sorties
+
+```python
+from modules.m7_recharge.model import solve
+res = solve({"nodes": nodes, "flotte": flotte}, upstream, params)
+res["outputs"]["stations"]        # site, nb_bornes          -> KPI, cartes
+res["outputs"]["plan_recharge"]   # vehicule, site, periode, kwh -> KPI
+```
+
+`upstream` peut être « à plat » (`upstream["bases"]`) ou rangé par module
+(`upstream["m3"]["bases"]`). `params` : voir `PARAMS_DEFAUT` dans `model.py` et
+`data/mocks/m7_params.json`. `check_outputs("m7", outputs)` vérifie le contrat.
+
+Tables affichées : `stations`, `plan_recharge`, `sites`, `vehicules`,
+`charge_par_periode`, `relaxation`. KPI principaux : `nb_stations`, `nb_bornes`,
+`cout_installation_dt`, `cout_energie_dt`, `energie_non_fournie_kwh`,
+`taux_couverture_pct`, `pic_puissance_kw`, `ecart_relaxation_pct`,
+`noeuds_branch_and_bound`, `gap_mip_pct`.
+
+## Résultats (S0)
+
+| | Ville fictive | Tunis (chaîne réelle) |
+|---|---|---|
+| Véhicules | 13 | 10 |
+| Stations / bornes | 3 / 4 (S04, S05 × 2, S06) | 1 / 3 (S0001, Caserne de Pompiers) |
+| Coût d'installation | 112 000 DT | 56 000 DT |
+| Énergie fournie | 670,2 kWh (100 %) | 100 % |
+| Écart avec la relaxation | 5,3 % | 17,6 % |
+| Arrondi de la relaxation | 196 317 DT (90 kWh non fournis) | 224 199 DT |
+
+La relaxation ne paie qu'une fraction des bornes (`n(S0001) = 1,35` au lieu de 3 sur
+Tunis). Arrondir la relaxation donne une solution bien plus chère que l'optimum entier.
+
+## Scénarios
+
+| Scénario | Paramètre M7 | Effet |
+|---|---|---|
+| S2 — panne de la centrale | `puissance_dispo` de M6, ou `facteur_puissance` | Tunis × 0,1 : 3 stations au lieu d'une (144 000 DT), 94,3 % de l'énergie fournie |
+| S3 — budget −20 % | `B_recharge` de M1 | ville fictive : 120 000 DT suffit ; à 80 000 DT, 86,6 % de l'énergie fournie |
+| S5 — base inondée | `sites_interdits` | Tunis : +7 % ; ville fictive : +5 % |
+
+## Tests et page
+
+```bash
+python -m pytest -q tests/test_m7_model.py
+python -m streamlit run app/Home.py   # puis la page « M7 · Bornes de recharge »
+```
+
+Les tests vérifient le contrat de sortie, la charge fixe, le budget, la puissance par
+période, les fenêtres de recharge, l'exclusion des sites inondables, les cas de budget
+ou de puissance insuffisants, la relaxation comme borne inférieure et le fait
+qu'interdire un site ne baisse jamais le coût.
+
+## IHM commune (squelette Streamlit)
+
+`core/ui.py` regroupe la mise en page partagée par les pages :
+
+| Fonction | Rôle |
+|---|---|
+| `configurer_page(titre)` | `set_page_config` commun + style des cartes KPI |
+| `entete(module, titre, sous_titre)` | titre et sous-titre de la page |
+| `navigation()` | liens vers les pages existantes, dans l'ordre de la chaîne |
+| `importer_table(libelle, defaut, cle, colonnes)` | import CSV / Excel / JSON, fichier par défaut, vérification des colonnes |
+| `kpis_solveur(resultat)` | statut, objectif, temps de calcul, gap |
+| `ligne_kpi(items)` | une rangée de KPI |
+| `tableaux_et_export(tables, kpis, nom)` | onglets de résultats, export CSV par table et Excel multi-onglets |
+
+L'accueil (`app/Home.py`) permet de choisir un gouvernorat et un scénario, puis de lancer
+**Tout résoudre** (`core/pipeline.py`). Le fichier de scénario est lu sous la forme
+`{"m3": {...}, "m7": {...}}` (ou `{"params": {...}}`). Le résultat est gardé dans
+`st.session_state["pipeline"]` pour le tableau de bord et la comparaison des scénarios.
+
+
+# Module M6 — Production d'énergie de crise (PL)
+
+**Auteur :** Youssef · **Détail complet (modèle, résultats, analyse) :** [`report/m6_energie.md`](report/m6_energie.md)
+
+## Objectif
+
+Quand la crue coupe une partie du réseau, M6 décide combien chaque source produit à chaque période (12 périodes de 2 h) pour alimenter les sites critiques (hôpital, centre de commandement, pompage, abris) et limiter le délestage. Il fournit `puissance_dispo` à M7.
+
+Notion du cours : **problème de production multi-périodes** (CH2). C'est un PL : pas de variable binaire.
+
+## Fichiers M6
+
+| Fichier | Rôle |
+|---|---|
+| `modules/m6_energie/model.py` | Formule et résout le PL avec Gurobi (`solve`). |
+| `app/pages/6_Energie.py` | Page Streamlit : budget, batteries, KPI, production et délestage. |
+| `core/kpi.py`, `core/export.py` | KPI du tableau de bord et export Excel. |
+| `scripts/make_mocks_m6.py` | Génère les données `data/mocks/m6_*.csv`. |
+| `tests/test_m6_model.py` | 3 tests : solution optimale et contrat, sites critiques, budget. |
+
+## Formulation
+
+Ensembles : sources `G`, sites `L`, périodes `T = {1..12}`, `Δ = 2 h`.
+Variables continues : `p(g,t)` production, `e(l,t)` délestage, `ch(t)` et `dis(t)` batteries, `s(t)` stock.
+
+```text
+min  Σ Δ·coût(g)·p(g,t)  +  Σ Δ·pénalité(l)·e(l,t)
+s.c. p(g,t) ≤ capacité(g,t)
+     e(l,t) ≤ demande(l,t) ;  e(l,t) = 0 si site critique
+     Σg p(g,t) + dis(t) − ch(t) ≥ Σl (demande(l,t) − e(l,t))
+     s(t) = s(t−1) + Δ·(ch(t) − dis(t)) ;  0 ≤ s ≤ S_max ;  0 ≤ ch, dis ≤ P_bat
+     Σ Δ·coût(g)·p(g,t) (sources carburant) ≤ B_energie
+```
+
+Le bilan utilise « ≥ » : le surplus de production n'est pas utile, et « = » rendrait le problème infaisable quand la production dépasse la demande.
+
+## Entrées et interface
+
+- **Entrées** : `B_energie` venant de M1 (200 000 DT par défaut), `m6_sources.csv`, `m6_capacites.csv`, `m6_sites.csv`, `m6_demande.csv`.
+- **Paramètres** : `S_max_kwh` (300), `P_bat_kw` (100), `S0_kwh` (0).
+
+```python
+from modules.m6_energie.model import solve
+res = solve({}, {"budgets": {"B_energie": 200000}}, {})
+res["outputs"]["production"]        # source, periode, kw
+res["outputs"]["puissance_dispo"]   # poste, periode, kw_dispo  -> M7
+res["outputs"]["delestage"]         # site, periode, kwh
+```
+
+## Résultats (S0, données mock)
+
+Statut `optimal`, coût total 588 DT, aucun délestage : la capacité suffit. Pour observer du délestage, réduire la capacité du groupe dans `scripts/make_mocks_m6.py`.
+
+## Tests et page
+
+```bash
+python -m pytest -q tests/test_m6_model.py
+python -m streamlit run app/Home.py   # puis la page « 6 Energie »
+```
+> **Identifiants :** les mocks utilisent `S01` à `S06` (même format que `m2_sites.csv`). Avec les vraies données, les postes suivront le format de `core/contracts.py` : `S0001` pour un site, ou un nœud `N2323`, avec la correspondance dans `data/base/nodes.csv`.

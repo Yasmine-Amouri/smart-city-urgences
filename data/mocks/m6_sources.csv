@@ -1,0 +1,4 @@
+source,poste,cout_dt_kwh,carburant
+reseau,S01,0.2,0
+solaire,S01,0.0,0
+groupe,S02,0.6,1
