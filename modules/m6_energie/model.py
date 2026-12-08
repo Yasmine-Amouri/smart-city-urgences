@@ -38,7 +38,9 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     periodes = sorted(capacites["periode"].unique())
     G = list(sources["source"])
     L = list(sites["site"])
-    cap = {(r.source, r.periode): r.capacite_kw for r in capacites.itertuples()}
+    facteur = params.get("facteur_capacite", {})  # ex. {"groupe": 0.5} : panne partielle
+    cap = {(r.source, r.periode): r.capacite_kw * facteur.get(r.source, 1.0)
+           for r in capacites.itertuples()}
     dem = {(r.site, r.periode): r.demande_kw for r in demande.itertuples()}
     cout = dict(zip(sources["source"], sources["cout_dt_kwh"]))
     carburant = [r.source for r in sources.itertuples() if r.carburant == 1]
@@ -105,10 +107,14 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     delestage = pd.DataFrame([
         {"site": l, "periode": t, "kwh": e[l, t].X * DUREE_H} for l in L for t in periodes
     ])
+        # Puissance par poste : une ligne par poste et par période (0 kW si aucune source)
     postes = sources.set_index("source")["poste"]
+    liste_postes = list(pd.read_csv(MOCKS / "m6_postes.csv")["poste"])
+    grille = pd.MultiIndex.from_product([liste_postes, periodes], names=["poste", "periode"])
     puissance = (production.assign(poste=production["source"].map(postes))
-                 .groupby(["poste", "periode"], as_index=False)["kw"].sum()
-                 .rename(columns={"kw": "kw_dispo"}))
+                 .groupby(["poste", "periode"])["kw"].sum()
+                 .reindex(grille, fill_value=0.0)
+                 .rename("kw_dispo").reset_index())
 
     kpis = {
         "cout_total_dt": round(m.ObjVal, 2),
