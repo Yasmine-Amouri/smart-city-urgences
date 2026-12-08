@@ -1,7 +1,7 @@
 # M8 — Réseau routier inondé (théorie des graphes + PLNE)
 
 **Responsable :** Nour · **Classe :** théorie des graphes (plus courts chemins, connexité) + PLNE (plus court chemin, CH3)
-**Code :** `modules/m8_evacuation/` (`graphe.py`, `dijkstra.py`, `bfs.py`, `plne.py`, `model.py`, `carte.py`) · **Page :** `app/pages/8_Evacuation.py` · **Tests :** `tests/test_m8_model.py`, `tests/test_m8_plne.py`, `tests/test_page_m8.py` (38 tests)
+**Code :** `modules/m8_evacuation/` (`graphe.py`, `dijkstra.py`, `bfs.py`, `plne.py`, `model.py`, `carte.py`) · **Page :** `app/pages/8_Evacuation.py` · **Tests :** `tests/test_m8_model.py`, `tests/test_m8_plne.py`, `tests/test_page_m8.py` (42 tests)
 
 > M8 tourne **en premier**, juste après M1 : les temps de trajet qu'il calcule servent à M3, M4, M5 et M7. Les résultats ci-dessous sont calculés sur les **données réelles** (`data/base/`), filtrées par gouvernorat avec `core/loader.py` (40 zones, 8 sites), et sur la **ville fictive** (`data/mocks/`) pour les tests.
 
@@ -72,15 +72,9 @@ tant qu'il reste un sommet non fixé d'étiquette finie :
 
 Graphe de 5 sommets (c'est aussi le test `test_dijkstra_exemple_a_la_main`). Toutes les routes sont à double sens sauf `D → E` ; `B–D` est inondée. Poids en minutes, sans facteur d'inondation (`f = 1`) :
 
-```mermaid
-graph LR
-    A ---|4| B
-    A ---|1| C
-    C ---|2| B
-    B ---|5 inondée| D
-    C ---|8| D
-    D -->|3 sens unique| E
-```
+![Exemple à 5 sommets pour la trace de Dijkstra](images/m8_exemple_dijkstra.png)
+
+*Figure : Exemple à 5 sommets pour la trace de Dijkstra. (Source modifiable : `images/m8_exemple_dijkstra.mmd`.)*
 
 Trace depuis `A` (en gras : le sommet fixé à cette étape ; `—` : déjà fixé) :
 
@@ -192,7 +186,7 @@ Le plan demande « l'itinéraire de chaque zone vers l'abri le plus proche, affi
 
 En S1, les 12 zones sans abri accessible sont **exactement les 12 zones isolées** (`test_abris_tunis_s0_et_s1`) : une zone coupée du centre l'est aussi de tous les abris de la sélection.
 
-**Scénario S5 : un site inondé.** Le paramètre `sites_inondes` retire un site des abris, quel que soit le choix des abris. Il doit contenir le même site que `sites_interdits` de M3 : sinon M3 ferme la base mais M8 y envoie encore des évacués (`test_s5_chaine_m3_et_m8_coherents`). Le site reste un carrefour du réseau routier : les temps de trajet ne changent pas, seul le choix de l'abri change. À Tunis, sans l'hôpital Charles Nicolle (S0051, abri de 18 zones et plus grande base de M3), 17 de ses zones vont à l'hôpital Aziza Othmana (S0050) et 1 à la caserne de pompiers (S0001) : le temps moyen jusqu'à l'abri passe de 14,7 à 15,2 min (maximum 28,0 → 28,5 min), aucune zone ne reste sans abri.
+**Scénario S5 : un site inondé.** Le paramètre `sites_inondes` retire un site des abris, quel que soit le choix des abris. Il doit contenir le même site que `sites_interdits` de M3, sinon M3 ferme la base mais M8 y envoie encore des évacués. Le pipeline s'en charge : si un scénario interdit un site dans M3 sans rien préciser pour M8, `fusionner_params` le recopie dans `sites_inondes` (`test_s5_chaine_m3_et_m8_coherents`). Le site reste un carrefour du réseau routier : les temps de trajet ne changent pas, seul le choix de l'abri change. À Tunis, sans l'hôpital Charles Nicolle (S0051, abri de 18 zones et plus grande base de M3), 17 de ses zones vont à l'hôpital Aziza Othmana (S0050) et 1 à la caserne de pompiers (S0001) : le temps moyen jusqu'à l'abri passe de 14,7 à 15,2 min (maximum 28,0 → 28,5 min), aucune zone ne reste sans abri.
 
 **Limite.** Chaque zone va à l'abri le plus proche, **sans limite de capacité** : à Tunis, l'hôpital Charles Nicolle accueille 18 zones. Une version avec capacités serait un problème d'**affectation** (PLNE : chaque zone affectée à un abri, population accueillie ≤ capacité, minimiser le temps d'évacuation total), envisagé en perspective (§10).
 
@@ -227,6 +221,8 @@ Ces chiffres seraient incompréhensibles dans l'analyse des scénarios. Le plan 
 - M3 garde 3 bases et le même coût de bases, mais 12 zones passent en accès nautique (information transmise à M4). Attention : l'objectif total de M3 (bases + radio + pénalité de pénurie) baisse en S1 (286 231 contre 378 666), car les vivres des zones isolées ne sont plus à livrer par la route. Il faut comparer le **coût des bases**, pas l'objectif total.
 - La tournée de M5 raccourcit (50,8 km contre 64,9 km) parce que les zones isolées ne sont plus livrables par la route, pas parce que la situation s'améliore.
 
+**Comparaison avec une crue réelle.** Pendant les inondations de Nabeul (22 septembre 2018), l'un des pires épisodes récents en Tunisie, la gouverneure a estimé que **20 à 25 % des routes classées** du gouvernorat avaient été détruites (voir le chapitre Domaine et problématique, §1). L'ancienne version de S1 coupait **34,5 %** de tout le réseau, dans tout le pays à la fois : c'est plus que ce pire épisode, et dans tous les gouvernorats en même temps. La version proposée coupe **484 routes, soit 7,5 % du réseau**, concentrées entre les zones les plus exposées : un scénario sévère (12 zones isolées sur 40 à Tunis) mais plausible. Le seuil ne peut pas être affiné davantage avec ces données : dès 9, toutes les routes inondées relient deux lieux de risque ≥ 9, et le seuil revient à tout couper.
+
 **À retenir pour l'analyse :** dans un scénario d'inondation, le temps moyen seul est trompeur. Il faut toujours le lire **avec le nombre de zones isolées**. La page 8 affiche un avertissement en ce sens.
 
 ### 8.3 Sur dix gouvernorats
@@ -257,14 +253,17 @@ Sur la ville fictive (14 lieux, 17 routes dont 3 inondées), aucune zone n'est i
 ## 9. Page Streamlit (`app/pages/8_Evacuation.py`)
 
 - **Phrase-résultat** en tête, qui change avec le scénario (ex. « Tunis, crue centennale : 12 zones sur 40 sont coupées du centre de commandement »).
-- **Paramètres :** jeu de données (gouvernorat réel ou ville fictive), crue (S0, S1 proposé avec seuil de risque réglable, ancienne version), facteur de ralentissement, centre de commandement, sites servant d'abri, nombre de trajets vérifiés par Gurobi.
+- **Paramètres :** jeu de données (gouvernorat réel ou ville fictive), crue (S0, S1 proposé avec seuil de risque réglable, ancienne version), facteur de ralentissement, centre de commandement, sites servant d'abri, sites inondés (S5), nombre de trajets vérifiés par Gurobi.
 - **Indicateurs** avant / après inondation : zones isolées, trajets possibles, temps moyen, routes inondées et coupées, contrôle Gurobi.
 - **Trajet entre deux lieux :** temps avant et après, retard, itinéraire détaillé ; par défaut, la zone la plus retardée.
 - **Carte Folium :** routes inondées ralenties (bleu) ou coupées (orange pointillé), trajet avant (gris) et après (magenta), zones accessibles (vert) ou isolées (rouge, avec la raison : pas d'aller ou pas de retour), évacuation de chaque zone vers son abri (jaune).
 - **Graphique avant / après** (haltères) des 15 zones les plus retardées.
 - **Tableaux** (accessibilité, temps, chemins, vérification PLNE, abris) et **export Excel**.
+- **Lien avec l'accueil :** si « Tout résoudre » a été lancé, la page démarre sur le même gouvernorat et les mêmes paramètres M8 que le scénario choisi (crue, facteur, sites inondés…) et l'indique. Si on change un réglage, un avertissement rappelle que les chiffres ne sont plus ceux de la chaîne.
 
 ## 10. Limites et perspectives
+
+> **Résumé pour la partie « Limites et perspectives » du rapport final :** M8 calcule des temps exacts, mais sur un réseau routier généré (pas les vraies routes) et avec des temps fixes pendant toute la crue ; les abris n'ont pas de capacité. Perspectives : un réseau routier réel (OpenStreetMap), des temps qui changent quand l'eau monte, et une affectation des zones aux abris avec capacités (PLNE).
 
 - **Données semi-synthétiques.** Les lieux et leurs coordonnées sont réels ; le réseau routier est généré (chaque lieu relié à ses 4 à 10 plus proches voisins, distance = distance à vol d'oiseau × 1,28, vitesse 65 km/h sur toutes les routes). Les temps calculés sont donc des ordres de grandeur, pas des temps de trajet réels. *(Source exacte à confirmer avec Arij.)*
 - **Une seule colonne `inondee`.** Les données ne distinguent pas une route « partiellement inondée » d'une route « coupée » ; le seuil de risque (§3) reconstitue cette distinction.
@@ -280,4 +279,4 @@ Sur la ville fictive (14 lieux, 17 routes dont 3 inondées), aucune zone n'est i
 4. Crue centennale (S1 proposé) : routes inondées coupées si leurs deux extrémités ont un risque ≥ 10 (484 routes), les autres × 2. Les sites ont un risque 0 : une route qui mène à un site n'est jamais coupée.
 5. Abris : sites qui peuvent accueillir des évacués, d'après leur nom (185 sur 216), sans limite de capacité.
 6. Vérification PLNE : les 3 trajets les plus longs depuis le centre, sur un sous-graphe de 1 800 arcs au plus.
-7. Base inondée (S5) : le site n'est plus un abri, mais ses routes restent ouvertes (il sert encore de carrefour). Le même site doit être interdit dans M3.
+7. Base inondée (S5) : le site n'est plus un abri, mais ses routes restent ouvertes (il sert encore de carrefour). Le pipeline recopie automatiquement les sites interdits de M3 dans les sites inondés de M8.

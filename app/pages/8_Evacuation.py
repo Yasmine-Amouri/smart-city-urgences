@@ -6,6 +6,10 @@ M8 prend moins d'une seconde), 4) KPI, 5) trajet + carte, 6) avant / après,
 
 « Avant inondation » = même réseau sans aucun effet de l'eau (aucune route
 ralentie ni coupée). « Après » = le réglage choisi dans la barre latérale.
+
+Si « Tout résoudre » a été lancé depuis l'accueil, la page démarre sur le même
+gouvernorat et les mêmes paramètres M8 que le scénario choisi (lus dans
+st.session_state["pipeline"]) : ses chiffres sont alors ceux de la chaîne.
 """
 
 import io
@@ -22,6 +26,7 @@ if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
 from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
+from core.pipeline import fusionner_params  # noqa: E402
 from modules.m8_evacuation.carte import (COULEUR_ABRI, COULEUR_ACCESSIBLE,  # noqa: E402
                                          COULEUR_APRES,
                                          COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
@@ -60,21 +65,37 @@ def _donnees(source: str, gouvernorat: str):
 
 @st.cache_data(show_spinner="Calcul des plus courts chemins…")
 def _m8(source: str, gouvernorat: str, facteur: float, toutes_coupees: bool, coupure,
-        centre: str, paires_plne: int, abris=None):
+        centre: str, paires_plne: int, abris=None, inondes=()):
     selection, roads, tous = _donnees(source, gouvernorat)
     return solve({"nodes": selection, "roads": roads, "nodes_reseau": tous}, {},
                  {"facteur_inondation": facteur, "routes_coupees": toutes_coupees,
                   "risque_coupure": coupure, "centre_node": centre,
                   "paires_plne": paires_plne,
-                  "abris": list(abris) if abris is not None else None})
+                  "abris": list(abris) if abris is not None else None,
+                  "sites_inondes": list(inondes)})
+
+
+# ---- Scénario lancé depuis l'accueil (« Tout résoudre ») --------------------
+execution = st.session_state.get("pipeline") or {}
+# Paramètres M8 réellement utilisés par la chaîne (mêmes règles que run_pipeline, ex. S5)
+accueil = fusionner_params(execution.get("params"))["m8"] if execution else {}
+if accueil.get("risque_coupure") is not None:
+    crue_accueil = "s1"
+elif accueil.get("routes_coupees"):
+    crue_accueil = "tout"
+else:
+    crue_accueil = "s0"
 
 
 with st.expander("Données", expanded=False):
     source = st.radio("Jeu de données", [REEL, FICTIF], horizontal=True)
     gouv = ""
     if source == REEL:
+        gouv_defaut = execution.get("gouvernorat")
+        if gouv_defaut not in LISTE_GOUVERNORATS:
+            gouv_defaut = "Tunis"
         gouv = st.selectbox("Gouvernorat", LISTE_GOUVERNORATS,
-                            index=LISTE_GOUVERNORATS.index("Tunis"))
+                            index=LISTE_GOUVERNORATS.index(gouv_defaut))
     selection, roads, tous = _donnees(source, gouv)
     nb_inondees = int((roads["inondee"] == 1).sum())
     st.caption(f"{(selection['type'] == 'zone').sum()} zones et "
@@ -134,23 +155,33 @@ def _lisible(df: pd.DataFrame) -> pd.DataFrame:
 # ---- 2) Paramètres ----------------------------------------------------------
 with st.sidebar:
     st.header("Paramètres")
-    crue = st.radio("Inondation", list(CRUES), format_func=CRUES.get,
+    crue = st.radio("Inondation", list(CRUES), index=list(CRUES).index(crue_accueil),
+                    format_func=CRUES.get,
                     help="La crue centennale proposée coupe seulement les routes inondées "
                          "entre deux zones très exposées ; l'ancienne version les coupait "
                          "toutes (35 % du réseau).")
     toutes_coupees = crue == "tout"
     coupure = None
     if crue == "s1":
-        coupure = st.slider("Couper une route si ses deux bouts ont un risque ≥", 6, 10, 10,
+        coupure = st.slider("Couper une route si ses deux bouts ont un risque ≥", 6, 10,
+                            int(accueil.get("risque_coupure") or 10),
                             help="Risque d'inondation des zones, de 6 à 10 dans les données. "
                                  "Les sites ont un risque 0 : leurs routes ne sont jamais "
-                                 "coupées.")
-    facteur = st.slider("Ralentissement d'une route inondée (×)", 1.0, 5.0,
-                        2.0 if crue == "s1" else float(PARAMS_DEFAUT["facteur_inondation"]),
+                                 "coupées. Avec ces données, un seuil de 9 ou moins coupe "
+                                 "déjà toutes les routes inondées.")
+    facteur_defaut = 2.0 if crue == "s1" else float(PARAMS_DEFAUT["facteur_inondation"])
+    if execution and crue == crue_accueil:  # même réglage que la chaîne de l'accueil
+        facteur_defaut = float(accueil.get("facteur_inondation",
+                                           PARAMS_DEFAUT["facteur_inondation"]))
+    facteur = st.slider("Ralentissement d'une route inondée (×)", 1.0, 5.0, facteur_defaut,
                         0.1, disabled=toutes_coupees, key=f"facteur_{crue}",
                         help="Temps de parcours d'une route inondée non coupée multiplié "
                              "par ce facteur.")
-    centre = st.selectbox("Centre de commandement", zones["node"].tolist(), index=0,
+    liste_centres = zones["node"].tolist()
+    centre_accueil = accueil.get("centre_node")
+    centre = st.selectbox("Centre de commandement", liste_centres,
+                          index=liste_centres.index(centre_accueil)
+                          if centre_accueil in liste_centres else 0,
                           format_func=_libelle,
                           help="Par défaut : la zone la plus peuplée (comme M3).")
     paires_plne = st.number_input("Vérification PLNE : nombre de trajets", 0, 5,
@@ -159,6 +190,10 @@ with st.sidebar:
                                        "recalculés par Gurobi. 0 = pas de vérification.")
     sites_sel = selection[selection["type"] == "site"]
     par_type = abris_par_type(sites_sel)
+    if accueil.get("abris") == "tous":
+        par_type = sites_sel["site"].tolist()
+    elif isinstance(accueil.get("abris"), list):
+        par_type = [s for s in accueil["abris"] if s in set(sites_sel["site"])]
     choix_abris = st.multiselect(
         "Sites servant d'abri", sites_sel["site"].tolist(), default=par_type,
         format_func=lambda s: sites_sel.set_index("site").at[s, "nom"],
@@ -166,19 +201,50 @@ with st.sidebar:
              "accueillir des évacués (hôpitaux, centres de santé, protection civile, "
              "casernes), sans les cabinets, laboratoires ni pharmacies.")
     abris = tuple(choix_abris) if choix_abris else ("aucun",)
+    inondes = tuple(st.multiselect(
+        "Sites inondés (scénario S5)", sites_sel["site"].tolist(),
+        default=[s for s in accueil.get("sites_inondes") or [] if s in set(sites_sel["site"])],
+        format_func=lambda s: sites_sel.set_index("site").at[s, "nom"],
+        help="Une base de secours inondée ne sert plus d'abri. Dans « Tout résoudre », "
+             "les sites interdits de M3 sont automatiquement inondés ici."))
     afficher_routes = st.checkbox("Dessiner les routes sur la carte", True,
                                   help="Décocher si la carte est lente.")
 
 # ---- 3) Résolution (avant et après inondation) ------------------------------
 try:
     apres = _m8(source, gouv, float(facteur), toutes_coupees, coupure, centre,
-                int(paires_plne), abris)
+                int(paires_plne), abris, inondes)
     avant = _m8(source, gouv, 1.0, False, None, centre, 0, abris)
 except (ValueError, KeyError) as e:
     st.error(f"M8 n'a pas pu tourner : {e}")
     st.stop()
 
 ka, kv = apres["kpis"], avant["kpis"]
+
+# ---- Lien avec l'accueil : mêmes paramètres que la chaîne ? -----------------
+# On compare des résultats qui dépendent de chaque paramètre (crue, facteur, centre, abris).
+KPI_COMPARES = ("centre_node", "nb_routes_coupees", "nb_zones_isolees", "nb_paires_reliees",
+                "temps_moyen_min", "temps_moyen_abri_min", "sites_inondes")
+
+
+def _arrondi(valeur):
+    return round(valeur, 6) if isinstance(valeur, float) else valeur
+
+
+if execution:
+    m8_chaine = (execution.get("resultats") or {}).get("m8", {}).get("kpis", {})
+    reglage_chaine = {k: _arrondi(m8_chaine.get(k)) for k in KPI_COMPARES}
+    reglage_page = {k: _arrondi(ka.get(k)) for k in KPI_COMPARES}
+    meme_lieu = source == REEL and gouv == execution.get("gouvernorat")
+    if meme_lieu and reglage_page == reglage_chaine:
+        st.info(f"Scénario {execution.get('scenario', '?')} lancé depuis l'accueil "
+                f"({execution.get('gouvernorat')}) : la page affiche les mêmes résultats M8 "
+                "que la chaîne. Changez les paramètres à gauche pour explorer.")
+    else:
+        st.warning(f"Les paramètres de la page ne sont plus ceux du scénario "
+                   f"{execution.get('scenario', '?')} lancé depuis l'accueil "
+                   f"({execution.get('gouvernorat')}) : les chiffres ci-dessous diffèrent de "
+                   "ceux de la chaîne et du tableau de bord.")
 ta, tv = apres["tables"], avant["tables"]
 n_lieux = ka["nb_lieux_selectionnes"]
 
@@ -388,6 +454,10 @@ st.caption("Abri = site le plus rapide à rejoindre depuis la zone, parmi ceux q
            "dans la barre latérale). Les données n'ont pas de type « abri ». "
            "Choisissez « Évacuation "
            "de chaque zone vers son abri » au-dessus de la carte pour voir les itinéraires.")
+if inondes:
+    noms_inondes = ", ".join(noms.get(n, s) for s, n in zip(sites_sel["site"], sites_sel["node"])
+                             if s in inondes)
+    st.caption(f"Sites inondés, retirés des abris (scénario S5) : {noms_inondes}.")
 c = st.columns(3)
 moy_abri_v = kv["temps_moyen_abri_min"]
 c[0].metric("Temps moyen jusqu'à l'abri", f"{_fr(moy_abri)} min" if moy_abri else "—",

@@ -732,7 +732,7 @@ pour faire le lien avec le CH3.
 | `modules/m8_evacuation/model.py` | `solve()` : temps, chemins, zones isolées, abris, vérification PLNE, KPI. |
 | `modules/m8_evacuation/carte.py` | Carte Folium : routes inondées, routes coupées, itinéraires, abris. |
 | `app/pages/8_Evacuation.py` | Page Streamlit : paramètres de crue, KPI, carte, trajet avant/après, abris, export Excel. |
-| `tests/test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 38 tests (modèle, PLNE, page). |
+| `tests/test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 42 tests (modèle, PLNE, page). |
 | `report/m8_evacuation.md` | Chapitre du rapport. |
 
 M8 n'a pas de fichier de données propre : il lit `data/base/nodes.csv` et
@@ -835,11 +835,13 @@ le rapport, §8.2, qui explique aussi pourquoi S1 a été redéfini).
 |---|---|---|
 | S0 — référence | aucun (`facteur_inondation` 1,5) | 0 zone isolée |
 | S1 — crue centennale (proposé) | `{"m8": {"risque_coupure": 10, "facteur_inondation": 2.0}}` | 12 zones isolées, temps moyen +42 % |
-| S5 — base inondée | `{"m3": {"sites_interdits": ["S0051"]}, "m8": {"sites_inondes": ["S0051"]}}` | l'hôpital Charles Nicolle n'est plus ni base (M3) ni abri (M8) ; ses 18 zones vont surtout à l'hôpital Aziza Othmana (temps moyen 14,7 → 15,2 min) |
+| S5 — base inondée | `{"m3": {"sites_interdits": ["S0051"]}}` (le pipeline en déduit `m8.sites_inondes`) | l'hôpital Charles Nicolle n'est plus ni base (M3) ni abri (M8) ; ses 18 zones vont surtout à l'hôpital Aziza Othmana (temps moyen 14,7 → 15,2 min) |
 
-Pour S5, mettre **le même site** dans `m3.sites_interdits` et `m8.sites_inondes`, sinon
-M8 continue d'envoyer des évacués vers une base que M3 a fermée. Les identifiants de
-sites dépendent du gouvernorat (S0051 est à Tunis) ; un site hors du gouvernorat est ignoré.
+Pour S5, il suffit d'interdire le site dans M3 : `fusionner_params` (`core/pipeline.py`)
+recopie `m3.sites_interdits` dans `m8.sites_inondes`, pour que M8 n'envoie plus d'évacués
+vers une base que M3 a fermée. Un scénario peut tout de même fixer `m8.sites_inondes`
+lui-même. Les identifiants de sites dépendent du gouvernorat (S0051 est à Tunis) ; un site
+hors du gouvernorat est ignoré.
 
 ## Tests et page
 
@@ -852,4 +854,4 @@ Les tests vérifient : Dijkstra (sur Tunis) et le BFS contre `networkx`, les mê
 la trace à la main du rapport, les routes coupées et ralenties, les zones isolées avec
 une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
 de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
-entre M3 et M8, et la page Streamlit (`AppTest`).
+entre M3 et M8, et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.

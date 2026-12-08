@@ -104,11 +104,28 @@ def params_par_defaut() -> dict:
     }
 
 
-def _fusionner_params(params: Optional[dict]) -> dict:
+def fusionner_params(params: Optional[dict]) -> dict:
+    """Paramètres d'un scénario complétés par les défauts, plus les règles de cohérence.
+
+    Règle S5 (base de secours inondée) : un site interdit dans M3 est inondé,
+    donc M8 ne doit plus y envoyer d'évacués. Si le scénario ne précise pas
+    m8.sites_inondes, on y recopie m3.sites_interdits. Un scénario n'a ainsi
+    qu'à écrire {"m3": {"sites_interdits": ["S0051"]}}.
+
+    Utilisée par run_pipeline et par la page 8 (pour démarrer sur les mêmes
+    paramètres que la chaîne lancée depuis l'accueil).
+    """
+    params = params or {}
     p = params_par_defaut()
-    for module, valeurs in (params or {}).items():
+    for module, valeurs in params.items():
         p[module] = {**p.get(module, {}), **valeurs}
+    interdits = p.get("m3", {}).get("sites_interdits")
+    if interdits and "sites_inondes" not in params.get("m8", {}):
+        p["m8"] = {**p.get("m8", {}), "sites_inondes": list(interdits)}
     return p
+
+
+_fusionner_params = fusionner_params  # ancien nom, gardé pour compatibilité
 
 
 # --------------------------------------------------------------------------- #
@@ -232,7 +249,7 @@ def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
     "temps_s" (durée en secondes) et "erreur" (message, ou None).
     """
     data = charger_donnees(gouvernorat) if data is None else data
-    p = _fusionner_params(params)
+    p = fusionner_params(params)
     if not p["m1"].get("zones_risque_eleve") and "nodes" in data:
         zones = data["nodes"]
         prioritaires = zones.loc[

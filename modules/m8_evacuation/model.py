@@ -46,8 +46,9 @@ PARAMS_DEFAUT = {
                                 # risque >= 10 sont coupées, les autres ralenties (proposition S1)
     "abris": None,              # None = sites qui peuvent accueillir (abris_par_type) ;
                                 # "tous" = tous les sites ; ou une liste d'identifiants
-    "sites_inondes": [],        # S5 : sites inondés (ex. ["S0050"]), retirés des abris.
-                                # Mettre la même liste dans m3.sites_interdits.
+    "sites_inondes": [],        # S5 : sites inondés (ex. ["S0051"]), retirés des abris.
+                                # Dans la chaîne, recopié depuis m3.sites_interdits
+                                # (core/pipeline.py, fusionner_params).
 }
 
 # Option 2 (en attendant l'avis du groupe) : un abri doit avoir des locaux et du

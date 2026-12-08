@@ -64,6 +64,30 @@ def test_params_d_un_scenario_completent_les_defauts():
     assert params_m3["T_max_min"] == 30.0  # défaut conservé
 
 
+def test_s5_site_interdit_dans_m3_est_inonde_pour_m8():
+    """Un scénario n'écrit que m3.sites_interdits ; M8 reçoit le même site comme inondé."""
+    journal = []
+    solveurs = {"m8": _faux_module("m8", journal), "m3": _faux_module("m3", journal)}
+    run_pipeline(data={}, solveurs=solveurs, params={"m3": {"sites_interdits": ["S0051"]}})
+    params = {nom: p for nom, _, p in journal}
+    assert params["m8"]["sites_inondes"] == ["S0051"]
+    assert params["m3"]["sites_interdits"] == ["S0051"]
+
+
+def test_s5_choix_explicite_de_m8_respecte():
+    journal = []
+    solveurs = {"m8": _faux_module("m8", journal)}
+    run_pipeline(data={}, solveurs=solveurs,
+                 params={"m3": {"sites_interdits": ["S0051"]}, "m8": {"sites_inondes": []}})
+    assert journal[0][2]["sites_inondes"] == []
+
+
+def test_sans_site_interdit_m8_garde_ses_defauts():
+    journal = []
+    run_pipeline(data={}, solveurs={"m8": _faux_module("m8", journal)}, params=None)
+    assert "sites_inondes" not in journal[0][2]
+
+
 def test_deux_modules_ne_peuvent_pas_produire_la_meme_sortie():
     journal = []
     solveurs = {"m1": _faux_module("m1", journal, {"temps": pd.DataFrame()}),
