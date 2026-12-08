@@ -123,7 +123,7 @@ Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le g
 - **Cartes** Folium (`core/maps.py`, partagé ; M8 a sa propre carte pour dessiner les itinéraires complets) et **graphiques** Plotly.
 - **Thème commun** (`.streamlit/config.toml`) : thème sombre, une palette partagée par toutes les pages et tous les graphiques, police Overpass.
 - **Export** Excel (et CSV) des résultats de chaque page.
-- **Une seule exécution partagée** : « Tout résoudre » range le résultat de la chaîne dans `st.session_state["pipeline"]` (gouvernorat, scénario, paramètres, résultats). Le tableau de bord le relit, et la page 8 démarre sur le même gouvernorat et les mêmes paramètres M8 ; elle signale si l'utilisateur s'en écarte, pour que les chiffres d'une page à l'autre restent cohérents.
+- **Une seule exécution partagée** : « Tout résoudre » range le résultat de la chaîne dans `st.session_state["pipeline"]` (gouvernorat, scénario, paramètres, résultats). La page 8 démarre sur le même gouvernorat et les mêmes paramètres M8 ; elle signale si l'utilisateur s'en écarte, pour que les chiffres d'une page à l'autre restent cohérents.
 
 *(Captures d'écran : section d'Alaa.)*
 
