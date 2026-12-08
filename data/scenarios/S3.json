@@ -1,1 +1,9 @@
-{}
+{
+  "nom": "S3 — Budget réduit de 20 %",
+  "description": "B_total divisé par 1,25, soit × 0,8 ; les budgets de M2, M3, M6 et M7 suivent via M1.",
+  "facteurs": {
+    "m1": {
+      "B_total": 0.8
+    }
+  }
+}
