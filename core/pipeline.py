@@ -17,8 +17,9 @@ Règles :
 - Un module vide, ou qui plante, ne bloque pas la chaîne : son statut devient
   "non_implemente" ou "erreur" (avec le message), et les modules suivants
   tournent sans ses sorties.
-- Par défaut, le pipeline charge les lieux et les routes du jeu réel. Pour
-  tester la ville fictive, fournir un ensemble cohérent de tables via data.
+- Par défaut, le pipeline charge le réseau géographique réel et le portefeuille
+  synthétique M1 filtré sur les zones sélectionnées. Pour tester la ville fictive,
+  fournir un ensemble cohérent de tables via data.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from core.loader import load_directory
 RACINE = Path(__file__).resolve().parents[1]
 BASE = RACINE / "data" / "base"
 MOCKS = RACINE / "data" / "mocks"
+SYNTHETIC = RACINE / "data" / "synthetic"
 
 ORDRE = ["m1", "m8", "m2", "m3", "m4", "m6", "m5", "m7"]
 
@@ -69,15 +71,19 @@ def charger_donnees(gouvernorat: str = "Tunis") -> dict:
     - nodes   : zones et sites du gouvernorat (filtre de core/loader.py).
     - roads   : réseau routier COMPLET. Le filtrer par gouvernorat découpe le
                 graphe (voir modules/m3_bases/temps.py).
-    - projets : projets de préparation de M1 (pas encore d'équivalent dans
-                data/base/, donc pris dans data/mocks/).
+    - projets : portefeuille M1 synthétique associé aux mêmes zones retenues
+                par le chargeur régional.
     - nodes_reseau : TOUS les nœuds du réseau (M8 lit leur risque pour décider
                 quelles routes inondées couper, voir risque_coupure).
     """
+    nodes = load_directory(BASE, gouvernorat=gouvernorat)["nodes"]
+    projets = pd.read_csv(SYNTHETIC / "m1_projets.csv")
+    zones = set(nodes.loc[nodes["type"] == "zone", "zone"].dropna().astype(str))
+    projets = projets.loc[projets["zone"].astype(str).isin(zones)].copy()
     return {
-        "nodes": load_directory(BASE, gouvernorat=gouvernorat)["nodes"],
+        "nodes": nodes,
         "roads": pd.read_csv(BASE / "roads.csv"),
-        "projets": pd.read_csv(MOCKS / "m1_projets.csv"),
+        "projets": projets,
         "nodes_reseau": pd.read_csv(BASE / "nodes.csv"),
     }
 
@@ -85,7 +91,7 @@ def charger_donnees(gouvernorat: str = "Tunis") -> dict:
 def params_par_defaut() -> dict:
     """Paramètres de chaque module. Un scénario n'écrase que ce qu'il précise."""
     return {
-        "m1": _json(MOCKS / "m1_budget.json"),
+        "m1": _json(SYNTHETIC / "m1_budget.json"),
         "m8": {},
         "m2": _json(MOCKS / "m2_params.json"),
         # 30 min sur les données réelles, comme la page Bases (15 min = ville fictive).
@@ -227,6 +233,15 @@ def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
     """
     data = charger_donnees(gouvernorat) if data is None else data
     p = _fusionner_params(params)
+    if not p["m1"].get("zones_risque_eleve") and "nodes" in data:
+        zones = data["nodes"]
+        prioritaires = zones.loc[
+            (zones["type"] == "zone")
+            & (pd.to_numeric(zones["risque"], errors="coerce")
+               >= p["m1"].get("seuil_risque_eleve", 9)),
+            "zone",
+        ]
+        p["m1"]["zones_risque_eleve"] = prioritaires.dropna().astype(str).tolist()
     solveurs = charger_solveurs() if solveurs is None else solveurs
 
     upstream: dict = {}
