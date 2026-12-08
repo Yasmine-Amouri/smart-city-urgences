@@ -700,3 +700,4 @@ Statut `optimal`, coût total 588 DT, aucun délestage : la capacité suffit. Po
 python -m pytest -q tests/test_m6_model.py
 python -m streamlit run app/Home.py   # puis la page « 6 Energie »
 ```
+> **Identifiants :** les mocks utilisent `S01` à `S06` (même format que `m2_sites.csv`). Avec les vraies données, les postes suivront le format de `core/contracts.py` : `S0001` pour un site, ou un nœud `N2323`, avec la correspondance dans `data/base/nodes.csv`.
