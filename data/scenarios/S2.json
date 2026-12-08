@@ -1,1 +1,11 @@
-{}
+{
+  "nom": "S2 — Panne de la centrale principale",
+  "description": "La source « reseau » de M6 n'a plus aucune capacité ; M7 reçoit la puissance restante de M6.",
+  "params": {
+    "m6": {
+      "facteur_capacite": {
+        "reseau": 0.0
+      }
+    }
+  }
+}

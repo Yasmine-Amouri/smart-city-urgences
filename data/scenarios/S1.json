@@ -1,1 +1,13 @@
-{}
+{
+  "nom": "S1 — Crue centennale",
+  "description": "Plus de routes coupées (arcs inondés entre deux lieux de risque 10 supprimés, les autres ralentis) et 60 % d'interventions en plus.",
+  "params": {
+    "m8": {
+      "routes_coupees": true,
+      "risque_coupure": 10
+    },
+    "m4": {
+      "facteur_interventions": 1.6
+    }
+  }
+}

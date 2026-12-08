@@ -1,1 +1,15 @@
-{}
+{
+  "nom": "S4 — Carburant +30 %",
+  "description": "Coût du km pour aller recharger (M7) × 1,3 et prix du carburant de M6 × 1,3.",
+  "params": {
+    "m7": {
+      "cout_km_dt": 2.6
+    },
+    "m6": {
+      "facteur_cout_carburant": 1.3
+    }
+  },
+  "remarques": [
+    "m6.facteur_cout_carburant : M6 ne lit pas encore ce paramètre ; tant qu'il ne multiplie pas cout_dt_kwh des sources carburant=1, seul M7 réagit."
+  ]
+}
