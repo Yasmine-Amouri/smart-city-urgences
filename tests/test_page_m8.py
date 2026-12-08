@@ -130,3 +130,13 @@ def test_page_s5_site_inonde_de_l_accueil():
     assert at.sidebar.multiselect[1].value == ["S0051"]
     assert any("Charles Nicolle" in c.value for c in at.caption if "Sites inondés" in c.value)
     assert any("mêmes résultats M8" in i.value for i in at.info)
+
+
+def test_page_import_de_fichiers():
+    # Sans fichier déposé, la page prend les modèles (ville fictive) et tourne.
+    at = _page()
+    at.radio[0].set_value("Importer vos fichiers (CSV, Excel ou JSON)").run()
+    assert not at.exception, at.exception
+    assert not at.error
+    assert any("Vos données" in h.value for h in at.subheader)
+    assert any("Fichiers utilisés : nodes.csv et roads.csv" in c.value for c in at.caption)

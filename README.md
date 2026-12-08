@@ -731,12 +731,19 @@ pour faire le lien avec le CH3.
 | `modules/m8_evacuation/plne.py` | Plus court chemin en PLNE (Gurobi), relaxation linéaire, comparaison avec Dijkstra. |
 | `modules/m8_evacuation/model.py` | `solve()` : temps, chemins, zones isolées, abris, vérification PLNE, KPI. |
 | `modules/m8_evacuation/carte.py` | Carte Folium : routes inondées, routes coupées, itinéraires, abris. |
-| `app/pages/8_Evacuation.py` | Page Streamlit : paramètres de crue, KPI, carte, trajet avant/après, abris, export Excel. |
-| `tests/test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 42 tests (modèle, PLNE, page). |
+| `modules/m8_evacuation/importation.py` | Vérifie et complète les fichiers importés sur la page 8 (lieux, routes). |
+| `app/pages/8_Evacuation.py` | Page Streamlit : données (Tunisie, ville fictive ou **vos fichiers** CSV / Excel / JSON), paramètres de crue, KPI, carte, trajet avant/après, abris, export Excel. |
+| `tests/test_m8_model.py`, `test_m8_plne.py`, `test_m8_import.py`, `test_page_m8.py` | 51 tests (modèle, PLNE, import, page). |
 | `report/m8_evacuation.md` | Chapitre du rapport. |
 
 M8 n'a pas de fichier de données propre : il lit `data/base/nodes.csv` et
 `data/base/roads.csv` (ou la ville fictive `data/mocks/nodes.csv`, `roads.csv`).
+Sur la page 8, **« Importer vos fichiers »** accepte deux fichiers CSV, Excel ou JSON :
+les lieux (`node`, `nom`, `type`, `zone`, `population` ; facultatif : `site`, `lat`, `lon`,
+`risque`) et les routes (`origine`, `destination`, `temps_min`, `distance_km` ; facultatif :
+`inondee`, `bidirectionnel`). Les deux fichiers de la ville fictive sont téléchargeables
+comme modèles. Une colonne facultative absente reçoit une valeur neutre, signalée à l'écran ;
+une erreur (temps négatif, aucune zone, identifiants en double ou sans route) est expliquée.
 
 ## Données d'entrée
 
@@ -846,7 +853,7 @@ hors du gouvernorat est ignoré.
 ## Tests et page
 
 ```bash
-python -m pytest -q tests/test_m8_model.py tests/test_m8_plne.py tests/test_page_m8.py
+python -m pytest -q tests/test_m8_model.py tests/test_m8_plne.py tests/test_m8_import.py tests/test_page_m8.py
 python -m streamlit run app/Home.py   # puis la page « M8 · Réseau routier inondé »
 ```
 
@@ -854,4 +861,4 @@ Les tests vérifient : Dijkstra (sur Tunis) et le BFS contre `networkx`, les mê
 la trace à la main du rapport, les routes coupées et ralenties, les zones isolées avec
 une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
 de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
-entre M3 et M8, et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.
+entre M3 et M8, l'import de fichiers (CSV, Excel, JSON, erreurs expliquées), et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.
