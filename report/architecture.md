@@ -93,7 +93,7 @@ Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le g
 3. **Exécution dans l'ordre** : chaque module reçoit `upstream` sous **deux formes à la fois**, rangé par module (`upstream["m3"]["bases"]`) et à plat (`upstream["bases"]`). Les deux marchent parce que chaque nom de sortie est unique dans le contrat ; le pipeline lève une erreur si deux modules produisent une sortie du même nom.
 4. **Résumé** (`resume`) : un tableau module / statut / objectif / temps de calcul / erreur, pour l'accueil et le tableau de bord.
 
-**Règles de cohérence entre modules.** `fusionner_params` complète les paramètres d'un scénario par les valeurs par défaut, puis applique les règles qui relient deux modules. Exemple (S5) : un site interdit dans M3 est recopié comme site inondé dans M8, pour que M8 n'envoie plus d'évacués vers une base fermée ; un scénario n'a donc qu'à écrire `{"m3": {"sites_interdits": ["S0051"]}}`.
+**Règles de cohérence entre modules.** `fusionner_params` complète les paramètres d'un scénario par les valeurs par défaut, puis applique les règles qui relient deux modules. Exemple (S5) : un site interdit dans M3 est recopié comme site inondé dans M8, pour que M8 n'envoie plus d'évacués vers une base fermée ; un scénario n'a donc qu'à écrire `{"m3": {"sites_interdits": ["S0050"]}}`.
 
 **Un module absent ou en erreur ne bloque pas la chaîne.** Si `model.py` ne définit pas encore `solve`, le statut devient `non_implemente` ; si `solve` lève une exception, le statut devient `erreur` avec le message. Les modules suivants tournent sans ses sorties. Cela a permis d'intégrer les modules un par un, au fur et à mesure.
 
@@ -157,7 +157,7 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**140 tests** (`python -m pytest -q`) :
+**162 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
@@ -165,23 +165,33 @@ smart-city-urgences/
 | `test_m1_model.py`, `test_mock_m1.py` | 3 | M1 |
 | `test_m2_model.py` | 1 | M2 |
 | `test_m3_model.py`, `test_mock_m3.py` | 37 | M3 (PLNE, Kruskal comparé à networkx, scénarios) |
+| `test_m4_model.py` | 11 | M4 |
 | `test_m5_model.py`, `test_m5_flotte.py` | 13 | M5 (un camion, flotte de plusieurs véhicules) |
 | `test_m6_model.py` | 5 | M6 |
 | `test_m7_model.py` | 13 | M7 (contrat, charge fixe, budget, puissance, fenêtres, relaxation) |
 | `test_m8_model.py`, `test_m8_plne.py`, `test_m8_import.py`, `test_page_m8.py` | 51 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, abris, scénarios S1 et S5, import CSV / Excel / JSON, page Streamlit et lien avec l'accueil) |
+| `test_scenarios.py` | 11 | moteur de scénarios : lecture et validation des fichiers S0 à S5, paramètres appliqués, tableau de comparaison |
 
 **Méthode.** Le code est sur GitHub ; chaque membre travaille sur sa branche, et **chaque pull request est relue par un autre membre avant d'être fusionnée**. Personne ne pousse directement sur `main`. Les tests sont relancés avant chaque fusion.
 
 ## 9. État de la chaîne
 
-*(À mettre à jour avant le rendu.)* Au 8 décembre (`main`), sur Tunis et Sfax, en crue moyenne et en crue centennale :
+Vérification du 8 décembre (`main`) : les **six scénarios** de `data/scenarios/` lancés sur Tunis avec `core/scenarios.lancer_tous` (toute la chaîne × 6, en 69 s).
 
-| Module | Statut |
+| Module | S0 à S5 |
 |---|---|
-| M1, M8, M2, M3, M6, M5, M7 | `optimal` |
-| M4 | `non_implemente` (en cours sur la branche `M4`) |
+| M1, M8, M2, M3, M6, M5, M7 | `optimal` dans les six scénarios |
+| M4 | `time_limit` dans les six : une solution réalisable est trouvée, mais Gurobi ne prouve pas son optimalité avant la limite de temps |
 
-Aucune erreur : grâce au pipeline, l'absence de M4 n'empêche pas les autres modules de tourner.
+Aucun module en erreur. Chaque scénario agit bien là où il le doit :
+
+| Scénario | Effet principal mesuré |
+|---|---|
+| S1 crue centennale | M8 : 484 routes coupées, 12 zones isolées ; M3 : temps de réponse moyen 15,6 → 20,2 min ; M4 : 19 interventions, 14 en retard (7 en S0) |
+| S2 panne de la centrale | M6 : 260 kWh délestés (aucun critique), coût de l'énergie 588 → 9 496 DT |
+| S3 budget −20 % | M1 : 800 000 DT ; M3 : 1 base au lieu de 3, vivres non livrés 93 → 413 t ; M7 : 1 borne au lieu de 3 |
+| S4 carburant +30 % | M7 : coût de la recharge 56 274 → 56 301 DT (M6 ne lit pas encore le prix du carburant, voir `S4.json`) |
+| S5 base S0050 inondée | M3 : coût des bases 285 000 → 276 000 DT, vivres non livrés 93 → 108 t ; M8 : aucun effet (S0050 n'est l'abri d'aucune zone) |
 
 ## 10. Choix d'architecture
 

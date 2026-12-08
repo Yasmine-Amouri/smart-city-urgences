@@ -236,7 +236,7 @@ def test_abris_tunis_s0_et_s1(tunis):
     s0 = solve(tunis, {}, {"paires_plne": 0})
     s1 = solve(tunis, {}, {"risque_coupure": 10, "facteur_inondation": 2.0, "paires_plne": 0})
     assert s0["kpis"]["nb_zones_sans_abri"] == 0
-    # en S1 proposé, les zones isolées sont exactement celles sans abri
+    # en S1, les zones isolées sont exactement celles sans abri
     assert s1["kpis"]["nb_zones_sans_abri"] == s1["kpis"]["nb_zones_isolees"] == 12
     assert s1["kpis"]["temps_moyen_abri_min"] > s0["kpis"]["temps_moyen_abri_min"]
     # l'abri choisi est bien le plus rapide parmi les sites qui peuvent accueillir

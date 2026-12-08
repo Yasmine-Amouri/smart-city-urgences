@@ -822,7 +822,7 @@ KPI principaux : `nb_routes_coupees`, `nb_zones_isolees`, `nb_paires_reliees`,
 
 ## Résultats
 
-| | Ville fictive (S0) | Tunis S0 | Tunis S1 proposé | Tunis S1 « tout couper » |
+| | Ville fictive (S0) | Tunis S0 | Tunis S1 | Tunis S1 « tout couper » |
 |---|---|---|---|---|
 | Routes inondées : traitement | 3, ralenties × 1,5 | 2 217, ralenties × 1,5 | 484 coupées, autres × 2 | 2 217 coupées |
 | Zones isolées | 0 / 8 | 0 / 40 | **12 / 40** | 35 / 40 |
@@ -841,13 +841,13 @@ le rapport, §8.2, qui explique aussi pourquoi S1 a été redéfini).
 | Scénario | Paramètres M8 | Effet sur Tunis |
 |---|---|---|
 | S0 — référence | aucun (`facteur_inondation` 1,5) | 0 zone isolée |
-| S1 — crue centennale (proposé) | `{"m8": {"risque_coupure": 10, "facteur_inondation": 2.0}}` | 12 zones isolées, temps moyen +42 % |
-| S5 — base inondée | `{"m3": {"sites_interdits": ["S0051"]}}` (le pipeline en déduit `m8.sites_inondes`) | l'hôpital Charles Nicolle n'est plus ni base (M3) ni abri (M8) ; ses 18 zones vont surtout à l'hôpital Aziza Othmana (temps moyen 14,7 → 15,2 min) |
+| S1 — crue centennale | `{"m8": {"risque_coupure": 10, "facteur_inondation": 2.0}}` | 12 zones isolées, temps moyen +42 % |
+| S5 — base inondée | `S0050` interdit dans M3 et M7, inondé dans M8 | aucun effet sur M8 : S0050 n'est l'abri d'aucune zone (temps moyen jusqu'à l'abri 14,7 min, comme en S0). Si l'abri principal S0051 était inondé, ses 18 zones iraient surtout vers S0050 (14,7 → 15,2 min) |
 
 Pour S5, il suffit d'interdire le site dans M3 : `fusionner_params` (`core/pipeline.py`)
 recopie `m3.sites_interdits` dans `m8.sites_inondes`, pour que M8 n'envoie plus d'évacués
 vers une base que M3 a fermée. Un scénario peut tout de même fixer `m8.sites_inondes`
-lui-même. Les identifiants de sites dépendent du gouvernorat (S0051 est à Tunis) ; un site
+lui-même (c'est le cas de `S5.json`). Les identifiants de sites dépendent du gouvernorat (S0050 est à Tunis) ; un site
 hors du gouvernorat est ignoré.
 
 ## Tests et page
