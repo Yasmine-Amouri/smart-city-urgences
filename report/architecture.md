@@ -7,24 +7,9 @@
 
 L'application est découpée en **trois couches**, qui ne communiquent que par des formats fixés à l'avance :
 
-```mermaid
-graph TB
-    subgraph IHM["IHM Streamlit (app/)"]
-        H[Accueil] --- P[Une page par module + Scénarios + Tableau de bord]
-    end
-    subgraph CORE["Cœur (core/)"]
-        PI[pipeline.py<br/>enchaîne les modules] --- C[contracts.py<br/>formats échangés]
-        L[loader.py<br/>lecture des données] --- M[maps.py<br/>cartes Folium]
-    end
-    subgraph MOD["Modèles (modules/)"]
-        M1[M1] --- M8[M8] --- M2[M2] --- M3[M3]
-        M4[M4] --- M6[M6] --- M5[M5] --- M7[M7]
-    end
-    D[(data/<br/>CSV, JSON)] --> L
-    P --> PI
-    PI --> MOD
-    MOD -. vérifiées par .-> C
-```
+![Les trois couches de l'application](images/architecture_couches.png)
+
+*Figure : Les trois couches de l'application. (Source modifiable : `images/architecture_couches.mmd`.)*
 
 - **Données** (`data/`) : fichiers CSV et JSON, rien n'est codé en dur dans les modèles.
 - **Modèles** (`modules/`) : un dossier par module, chacun avec un `model.py` qui expose **une seule fonction**, `solve`.
@@ -36,24 +21,9 @@ Ce découpage permet à huit personnes de travailler **en parallèle** : chacun 
 
 Le scénario central est une **inondation majeure**. Chaque module traite une partie de la crise et transmet ses résultats aux suivants :
 
-```mermaid
-graph LR
-    M1["M1 Budget<br/>(PL)"] -->|budgets| M2["M2 Capteurs<br/>(PLNE)"]
-    M1 -->|budgets| M3["M3 Bases + radio<br/>(PLNE + Kruskal)"]
-    M1 -->|budgets| M6["M6 Énergie<br/>(PL)"]
-    M1 -->|budgets| M7["M7 Recharge<br/>(PLM)"]
-    M8["M8 Réseau inondé<br/>(graphes + PLNE)"] -->|temps, isolees| M3
-    M8 -->|temps, isolees| M4["M4 Ordonnancement<br/>(PLM)"]
-    M8 -->|temps| M5["M5 Tournées<br/>(PLNE)"]
-    M8 -->|temps, isolees| M7
-    M2 -->|couverture| M3
-    M2 -->|couverture| M4
-    M3 -->|bases, affectation| M4
-    M3 -->|bases, affectation| M5
-    M3 -->|bases| M7
-    M6 -->|puissance_dispo| M7
-    M5 -->|conso| M7
-```
+![Interconnexion des 8 modules : chaque flèche porte le nom de la sortie transmise](images/architecture_interconnexion.png)
+
+*Figure : Interconnexion des 8 modules : chaque flèche porte le nom de la sortie transmise. (Source modifiable : `images/architecture_interconnexion.mmd`.)*
 
 | Module | Rôle dans la crise | Classe | Reçoit | Transmet |
 |---|---|---|---|---|
@@ -112,20 +82,9 @@ Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le g
 
 `run_pipeline(gouvernorat="Tunis", params=None)` exécute toute la chaîne et renvoie le résultat de chaque module.
 
-```mermaid
-sequenceDiagram
-    participant U as IHM / ligne de commande
-    participant P as pipeline.py
-    participant M as module (solve)
-    U->>P: run_pipeline(gouvernorat, params)
-    P->>P: charger_donnees(gouvernorat) + params par défaut
-    loop M1, M8, M2, M3, M4, M6, M5, M7
-        P->>M: solve(data, upstream, params[module])
-        M-->>P: ModuleResult (ou exception)
-        P->>P: ajoute outputs à upstream
-    end
-    P-->>U: {m1: résultat, m8: résultat, ...}
-```
+![Déroulement de run_pipeline](images/architecture_pipeline.png)
+
+*Figure : Déroulement de run_pipeline. (Source modifiable : `images/architecture_pipeline.mmd`.)*
 
 **Étapes.**
 
@@ -162,6 +121,7 @@ sequenceDiagram
 - **Cartes** Folium (`core/maps.py`, partagé ; M8 a sa propre carte pour dessiner les itinéraires complets) et **graphiques** Plotly.
 - **Thème commun** (`.streamlit/config.toml`) : thème sombre, une palette partagée par toutes les pages et tous les graphiques, police Overpass.
 - **Export** Excel (et CSV) des résultats de chaque page.
+- **Une seule exécution partagée** : « Tout résoudre » range le résultat de la chaîne dans `st.session_state["pipeline"]` (gouvernorat, scénario, paramètres, résultats). Le tableau de bord le relit, et la page 8 démarre sur le même gouvernorat et les mêmes paramètres M8 ; elle signale si l'utilisateur s'en écarte, pour que les chiffres d'une page à l'autre restent cohérents.
 
 *(Captures d'écran : section d'Alaa.)*
 
@@ -195,7 +155,7 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**124 tests** (`python -m pytest -q`) :
+**128 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
@@ -206,7 +166,7 @@ smart-city-urgences/
 | `test_m5_model.py`, `test_m5_flotte.py` | 13 | M5 (un camion, flotte de plusieurs véhicules) |
 | `test_m6_model.py` | 5 | M6 |
 | `test_m7_model.py` | 13 | M7 (contrat, charge fixe, budget, puissance, fenêtres, relaxation) |
-| `test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 38 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, abris, scénarios S1 et S5, page Streamlit) |
+| `test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 42 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, abris, scénarios S1 et S5, page Streamlit et lien avec l'accueil) |
 
 **Méthode.** Le code est sur GitHub ; chaque membre travaille sur sa branche, et **chaque pull request est relue par un autre membre avant d'être fusionnée**. Personne ne pousse directement sur `main`. Les tests sont relancés avant chaque fusion.
 

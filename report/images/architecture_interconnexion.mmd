@@ -1,0 +1,16 @@
+graph LR
+    M1["M1 Budget<br/>(PL)"] -->|budgets| M2["M2 Capteurs<br/>(PLNE)"]
+    M1 -->|budgets| M3["M3 Bases + radio<br/>(PLNE + Kruskal)"]
+    M1 -->|budgets| M6["M6 Énergie<br/>(PL)"]
+    M1 -->|budgets| M7["M7 Recharge<br/>(PLM)"]
+    M8["M8 Réseau inondé<br/>(graphes + PLNE)"] -->|temps, isolees| M3
+    M8 -->|temps, isolees| M4["M4 Ordonnancement<br/>(PLM)"]
+    M8 -->|temps| M5["M5 Tournées<br/>(PLNE)"]
+    M8 -->|temps, isolees| M7
+    M2 -->|couverture| M3
+    M2 -->|couverture| M4
+    M3 -->|bases, affectation| M4
+    M3 -->|bases, affectation| M5
+    M3 -->|bases| M7
+    M6 -->|puissance_dispo| M7
+    M5 -->|conso| M7

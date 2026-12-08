@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant U as IHM / ligne de commande
+    participant P as pipeline.py
+    participant M as module (solve)
+    U->>P: run_pipeline(gouvernorat, params)
+    P->>P: charger_donnees(gouvernorat) + params par défaut
+    loop M1, M8, M2, M3, M4, M6, M5, M7
+        P->>M: solve(data, upstream, params[module])
+        M-->>P: ModuleResult (ou exception)
+        P->>P: ajoute outputs à upstream
+    end
+    P-->>U: {m1: résultat, m8: résultat, ...}

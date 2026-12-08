@@ -732,7 +732,7 @@ pour faire le lien avec le CH3.
 | `modules/m8_evacuation/model.py` | `solve()` : temps, chemins, zones isolées, abris, vérification PLNE, KPI. |
 | `modules/m8_evacuation/carte.py` | Carte Folium : routes inondées, routes coupées, itinéraires, abris. |
 | `app/pages/8_Evacuation.py` | Page Streamlit : paramètres de crue, KPI, carte, trajet avant/après, abris, export Excel. |
-| `tests/test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 38 tests (modèle, PLNE, page). |
+| `tests/test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 42 tests (modèle, PLNE, page). |
 | `report/m8_evacuation.md` | Chapitre du rapport. |
 
 M8 n'a pas de fichier de données propre : il lit `data/base/nodes.csv` et
@@ -852,4 +852,4 @@ Les tests vérifient : Dijkstra (sur Tunis) et le BFS contre `networkx`, les mê
 la trace à la main du rapport, les routes coupées et ralenties, les zones isolées avec
 une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
 de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
-entre M3 et M8, et la page Streamlit (`AppTest`).
+entre M3 et M8, et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.
