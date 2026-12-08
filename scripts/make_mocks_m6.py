@@ -36,7 +36,11 @@ demande = pd.DataFrame([
     for s, kw in demande_par_site.items() for t in PERIODES
 ])
 
+# Postes électriques : mêmes identifiants que les sites de M2 (S01 à S06), attendus par M7
+postes = pd.DataFrame({"poste": [f"S0{i}" for i in range(1, 7)]})
+
 DOSSIER.mkdir(parents=True, exist_ok=True)
+postes.to_csv(DOSSIER / "m6_postes.csv", index=False)
 sources.to_csv(DOSSIER / "m6_sources.csv", index=False)
 capacites.to_csv(DOSSIER / "m6_capacites.csv", index=False)
 sites.to_csv(DOSSIER / "m6_sites.csv", index=False)
