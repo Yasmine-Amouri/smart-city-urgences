@@ -86,17 +86,32 @@ python -m pytest -q tests/test_m5_flotte.py
 
 Le pipeline active le mode flotte quand l'appelant fournit `data["flotte"]`. Il transmet à M5 les lots sans arrondi de `resultat_m3["tables"]["approvisionnement_exact"]` et les kilomètres orientés de `resultat_m8["outputs"]["temps"]`. M3 fournit cette table quand le calcul des vivres a été effectué. Une table vide représente un calcul sans livraison. L'absence de la table signale que les quantités n'ont pas été calculées. Les lots restent distincts si une zone est servie par plusieurs bases. Une tournée irréalisable est signalée par le pipeline. Les sorties `tournees` et `conso` gardent les colonnes du contrat partagé.
 
-La page Streamlit propose le mode **Flotte de démonstration**. La flotte fictive est définie dans `data/mocks/m5_flotte.csv`. Le scénario réduit les capacités de stockage de M3 pour obtenir des lots partagés. Lors d'un essai de référence, cinq camions sont partis de quatre bases et ont livré **81 t** sur **92,8 km**, avec des lots partagés pour Z01 et Z02. Si M3 choisit une autre répartition optimale, les tournées peuvent changer. Pour chaque camion, la carte suit les chemins produits par M8.
+M7 reçoit les identifiants, les bases et la consommation des camions par la sortie `conso` de M5. La table facultative `data["flotte_secours"]` permet de fournir les véhicules de secours de M7. Par défaut, M7 utilise `data/mocks/m7_flotte.csv` pour ces véhicules.
 
-Pour reproduire ce calcul depuis la racine du dépôt, utiliser le même scénario que la page.
+### Démonstration M3 → M5 → M7
+
+La page Streamlit propose le mode **Flotte de démonstration** avec `data/mocks/m5_flotte.csv`. Le scénario réduit les capacités de stockage de M3 pour obtenir des lots partagés. Pour chaque camion, la carte suit les chemins produits par M8.
+
+| Étape | Résultat sur la ville fictive |
+| --- | --- |
+| Affectations M3 | **81 t** en 10 lots pour 8 zones depuis 4 bases. Les zones Z01 et Z02 sont desservies chacune par deux bases. |
+| Tournées M5 | **5 camions**, **92,8 km** et **112,72 kWh**. Le gap d’optimalité est de **0 %**. |
+| Recharge des camions M5 | M7 programme les **112,72 kWh** des cinq camions, avec **0 kWh** non fourni. |
+| Plan M7 | **712,72 kWh** fournis pour 17 véhicules, dont 12 véhicules de secours. Le plan utilise 4 bornes et la puissance fournie par M6. |
+
+Si M3 choisit une autre répartition optimale, les tournées peuvent changer. Le même scénario que la page permet de reproduire les résultats depuis la racine du dépôt.
 
 ```python
 from core.pipeline import MOCKS, run_pipeline
 from modules.m5_tournees.mocks import charger_scenario_flotte_mock
 
 data, params = charger_scenario_flotte_mock(MOCKS)
-resultat = run_pipeline(data=data, params=params)["m5"]
-print(resultat["kpis"])
+resultats = run_pipeline(data=data, params=params)
+print(resultats["m5"]["kpis"])
+
+vehicules = resultats["m7"]["tables"]["vehicules"]
+camions = vehicules.loc[vehicules["type"].eq("tournee_M5")]
+print(camions[["vehicule", "base", "besoin_kwh", "fourni_kwh", "non_fourni_kwh"]])
 ```
 
 Pour une région réelle, charger ses données avec `charger_donnees(gouvernorat)` et fournir la table des véhicules validée par l'équipe. Les bases des camions doivent être ouvertes par M3 pour le scénario. Le calcul sans table de flotte utilise la démonstration à un camion.

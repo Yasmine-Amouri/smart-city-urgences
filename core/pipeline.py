@@ -187,7 +187,18 @@ def _preparer_m5(
     return donnees_m5, p
 
 
-PREPARATIONS = {"m5": _preparer_m5}
+def _preparer_m7(
+    data: dict, _upstream: dict, params: dict, _resultats: dict
+) -> tuple[dict, dict]:
+    """Passe la flotte de secours à M7. Les camions viennent de la sortie conso de M5."""
+    donnees_m7 = dict(data)
+    donnees_m7.pop("flotte", None)
+    if "flotte_secours" in donnees_m7:
+        donnees_m7["flotte"] = donnees_m7.pop("flotte_secours")
+    return donnees_m7, params
+
+
+PREPARATIONS = {"m5": _preparer_m5, "m7": _preparer_m7}
 
 
 # --------------------------------------------------------------------------- #
@@ -240,7 +251,10 @@ def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
     Args:
         data: tables communes ; chargées avec charger_donnees(gouvernorat) si absent.
               Ajouter une table "flotte" (vehicule, base, capacite_t, kwh_par_km)
-              pour activer les tournées à plusieurs camions.
+              pour activer les tournées à plusieurs camions dans M5. La table
+              optionnelle "flotte_secours" remplace les données de m7_flotte.csv
+              pour M7 (type, nb_par_base, besoin_kwh, puissance_max_kw,
+              periode_debut, periode_limite).
         params: {"m3": {"T_max_min": 20}, ...} ; complète params_par_defaut().
         gouvernorat: utilisé seulement si data n'est pas fourni.
         solveurs: pour les tests, remplace les vraies fonctions solve.
