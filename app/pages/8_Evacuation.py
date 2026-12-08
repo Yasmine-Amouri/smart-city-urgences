@@ -41,7 +41,7 @@ BASE = RACINE / "data" / "base"
 MOCKS = RACINE / "data" / "mocks"
 CRUES = {
     "s0": "Crue moyenne (S0) : routes inondées ralenties",
-    "s1": "Crue centennale (S1 proposé) : routes très exposées coupées",
+    "s1": "Crue centennale (S1) : routes très exposées coupées",
     "tout": "Crue centennale, ancienne version : toutes les routes inondées coupées",
 }
 REEL = "Tunisie — un gouvernorat (data/base)"
@@ -193,7 +193,7 @@ with st.sidebar:
     st.header("Paramètres")
     crue = st.radio("Inondation", list(CRUES), index=list(CRUES).index(crue_accueil),
                     format_func=CRUES.get,
-                    help="La crue centennale proposée coupe seulement les routes inondées "
+                    help="La crue centennale (S1) coupe seulement les routes inondées "
                          "entre deux zones très exposées ; l'ancienne version les coupait "
                          "toutes (35 % du réseau).")
     toutes_coupees = crue == "tout"

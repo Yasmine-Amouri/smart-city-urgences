@@ -28,6 +28,8 @@ def test_s0_ne_change_rien():
 def test_s1_routes_coupees_et_interventions_plus_60_pct():
     p = params_du_scenario(charger_scenario("S1"))
     assert p["m8"]["routes_coupees"] is True
+    assert p["m8"]["risque_coupure"] == 10
+    assert p["m8"]["facteur_inondation"] == pytest.approx(2.0)
     assert p["m4"]["facteur_interventions"] == pytest.approx(1.6)
 
 
