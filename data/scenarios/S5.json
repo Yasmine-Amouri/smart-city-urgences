@@ -1,1 +1,21 @@
-{}
+{
+  "nom": "S5 — Base de secours inondée",
+  "description": "La base S0050 (ouverte en S0) est inondée : interdite pour M3 et M7, retirée des abris de M8.",
+  "params": {
+    "m3": {
+      "sites_interdits": [
+        "S0050"
+      ]
+    },
+    "m7": {
+      "sites_interdits": [
+        "S0050"
+      ]
+    },
+    "m8": {
+      "sites_inondes": [
+        "S0050"
+      ]
+    }
+  }
+}
