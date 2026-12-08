@@ -11,22 +11,38 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
 from modules.m1_budget.model import solve  # noqa: E402
 
-MOCKS = ROOT / "data" / "mocks"
+BASE = ROOT / "data" / "base"
+SYNTHETIC = ROOT / "data" / "synthetic"
 
 st.set_page_config(page_title="M1 — Budget", layout="wide")
 
 st.title("M1 — Allocation du budget de préparation")
 st.write(
-    "Cette page présente les projets et les paramètres utilisés par le modèle M1."
+    "M1 répartit un budget entre des projets synthétiques positionnés sur les zones "
+    "réelles du gouvernorat sélectionné."
 )
 
-# Charge les données d'entrée du modèle.
-projets = pd.read_csv(MOCKS / "m1_projets.csv")
+gouvernorat = st.selectbox(
+    "Gouvernorat",
+    options=LISTE_GOUVERNORATS,
+    index=LISTE_GOUVERNORATS.index("Grand Tunis"),
+)
+nodes_region = load_directory(BASE, gouvernorat=gouvernorat)["nodes"]
+zones_region = nodes_region.loc[nodes_region["type"] == "zone"].copy()
+ids_zones = set(zones_region["zone"].dropna().astype(str))
+projets_tunisie = pd.read_csv(SYNTHETIC / "m1_projets.csv")
+projets = projets_tunisie.loc[projets_tunisie["zone"].isin(ids_zones)].copy()
 
-with open(MOCKS / "m1_budget.json", encoding="utf-8") as fichier:
+with open(SYNTHETIC / "m1_budget.json", encoding="utf-8") as fichier:
     parametres = json.load(fichier)
+parametres["zones_risque_eleve"] = zones_region.loc[
+    pd.to_numeric(zones_region["risque"], errors="coerce")
+    >= parametres["seuil_risque_eleve"],
+    "zone",
+].dropna().astype(str).tolist()
 
 # Affiche quelques informations sur les données.
 st.subheader("Paramètres du budget")
@@ -41,6 +57,7 @@ budget_total = st.slider(
 )
 
 st.subheader("Projets candidats")
+st.caption(f"{len(zones_region)} zones prioritaires · {len(projets)} projets synthétiques")
 st.dataframe(projets, use_container_width=True)
 
 st.subheader("Enveloppes par catégorie")
@@ -54,7 +71,9 @@ enveloppes = pd.DataFrame(
 st.dataframe(enveloppes, hide_index=True, use_container_width=True)
 
 st.caption(
-    "Les projets, coûts et scores de réduction du risque affichés sont des données mock."
+    "Les identifiants, noms, populations et risques des zones viennent des données "
+    "géographiques réelles. Les projets, coûts et scores de réduction du risque sont "
+    "synthétiques et servent à la démonstration."
 )
 
 st.divider()
@@ -69,6 +88,9 @@ if st.button("Lancer le modèle M1", type="primary"):
                 upstream={},
                 params=parametres_resolution,
             )
+
+        st.session_state["m1_result"] = resultat
+        st.session_state["m1_gouvernorat"] = gouvernorat
 
         st.success("Une solution optimale a été trouvée.")
 
