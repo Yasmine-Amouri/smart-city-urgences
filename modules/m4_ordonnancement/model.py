@@ -1,5 +1,7 @@
 """M4 — Ordonnancement des interventions (PLM).
 
+Sans CSV, le comportement est exactement celui d'avant. Quand un CSV est fourni, votre bloc de construction s'exécute quand même, puis son résultat est écrasé.
+
 Équipes = machines parallèles, interventions = jobs (CH3, ordonnancement de machines).
 On décide quelle équipe traite quelle intervention et dans quel ordre, pour minimiser
 le retard total pondéré par l'urgence.
@@ -21,6 +23,11 @@ Entrées (voir core/contracts.py) :
             population, duree_intervention_h)
     upstream : "temps", "isolees" (M8) ; "couverture" (M2) ; "bases", "affectation" (M3)
             (à plat, ou rangés par module : upstream["m8"]["temps"])
+            "interventions" (optionnel, data/mocks/interventions.csv) : liste fournie
+            des interventions ; sinon elles sont construites à partir des zones.
+            Colonnes : intervention, zone, heure_detection_h, duree_h, priorite,
+            echeance_h (+ node et isolee facultatives). Dans ce cas nb_interventions,
+            facteur_interventions et delai_max_h ne servent plus.
     params   : voir PARAMS_DEFAUT.
 Sortie : dict {status, objective, tables, kpis, outputs} ; outputs["planning"] respecte
         core/contracts.py.
@@ -88,6 +95,34 @@ def _planning_vide() -> pd.DataFrame:
                         "retard_h": pd.Series(dtype=float)})
 
 
+COLONNES_INTERVENTIONS = ["intervention", "zone", "heure_detection_h", "duree_h",
+                        "priorite", "echeance_h"]
+
+
+def _interventions_fournies(table: pd.DataFrame, zones: pd.DataFrame,
+                            isolees: set) -> pd.DataFrame:
+    """Convertit la table interventions.csv au format interne (r, dur, w, d, ...)."""
+    _colonnes(table, COLONNES_INTERVENTIONS, "interventions")
+    if table.empty:
+        raise ValueError("M4 : la table 'interventions' est vide.")
+    if table["intervention"].duplicated().any():
+        raise ValueError("M4 : identifiants dupliqués dans 'interventions'.")
+    inconnues = sorted(set(table["zone"]) - set(zones.index))
+    if inconnues:
+        raise ValueError(f"M4 : zones de 'interventions' absentes de nodes : {inconnues}")
+    inter = []
+    for ligne in table.itertuples(index=False):
+        zone = ligne.zone
+        z = zones.loc[zone]
+        csv_isolee = bool(int(getattr(ligne, "isolee", 0) or 0))
+        inter.append({"intervention": str(ligne.intervention), "zone": zone,
+                    "node": z["node"], "r": float(ligne.heure_detection_h),
+                    "dur": float(ligne.duree_h), "w": max(float(ligne.priorite), 1.0),
+                    "d": float(ligne.echeance_h), "isolee": csv_isolee or zone in isolees,
+                    "lat": float(z["lat"]), "lon": float(z["lon"])})
+    return pd.DataFrame(inter)
+
+
 # --------------------------------------------------------------------------- #
 # Construction de l'instance
 # --------------------------------------------------------------------------- #
@@ -136,6 +171,13 @@ def construire_instance(data: dict, upstream: dict, params: dict) -> dict:
                     "isolee": zone in isolees, "lat": float(ligne["lat"]),
                     "lon": float(ligne["lon"])})
     df_i = pd.DataFrame(inter)
+
+    # interventions.csv fourni : la liste du fichier remplace celle construite ci-dessus.
+    fournies = data.get("interventions")
+    if fournies is None:
+        fournies = _amont(upstream, "m4", "interventions")
+    if fournies is not None:
+        df_i = _interventions_fournies(fournies, zones, isolees)
 
     # ---- Équipes : nb_equipes réparties à tour de rôle sur les bases ouvertes ----
     # (E1 -> 1re base, E2 -> 2e base, ...) ; les premières sont nautiques.
