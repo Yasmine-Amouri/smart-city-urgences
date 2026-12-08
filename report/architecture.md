@@ -45,7 +45,7 @@ graph LR
     M8["M8 Réseau inondé<br/>(graphes + PLNE)"] -->|temps, isolees| M3
     M8 -->|temps, isolees| M4["M4 Ordonnancement<br/>(PLM)"]
     M8 -->|temps| M5["M5 Tournées<br/>(PLNE)"]
-    M8 -->|temps| M7
+    M8 -->|temps, isolees| M7
     M2 -->|couverture| M3
     M2 -->|couverture| M4
     M3 -->|bases, affectation| M4
@@ -58,13 +58,13 @@ graph LR
 | Module | Rôle dans la crise | Classe | Reçoit | Transmet |
 |---|---|---|---|---|
 | M1 | répartir le budget de préparation | PL | — | `budgets` → M2, M3, M6, M7 ; `allocation` |
-| M8 | temps de trajet et zones coupées sur le réseau inondé | graphes + PLNE | — | `temps` → M3, M4, M5, M7 ; `chemins` ; `isolees` → M3, M4 |
+| M8 | temps de trajet et zones coupées sur le réseau inondé | graphes + PLNE | — | `temps` → M3, M4, M5, M7 ; `chemins` ; `isolees` → M3, M4, M7 |
 | M2 | placer les capteurs d'inondation | PLNE | `budgets` | `capteurs` ; `couverture` → M3, M4 |
 | M3 | ouvrir les bases de secours, réseau radio | PLNE + Kruskal | `budgets`, `temps`, `isolees`, `couverture` | `bases`, `affectation` → M4, M5, M7 ; `liaisons_radio` |
 | M4 | ordonnancer les interventions des équipes | PLM | `temps`, `isolees`, `couverture`, `bases`, `affectation` | `planning` |
 | M6 | produire l'énergie, délester si besoin | PL | `budgets` | `production`, `puissance_dispo` → M7, `delestage` |
 | M5 | tournées de ravitaillement | PLNE | `temps`, `bases`, `affectation` | `tournees`, `conso` → M7 |
-| M7 | placer les bornes de recharge des véhicules | PLM | `budgets`, `temps`, `bases`, `puissance_dispo`, `conso` | `stations`, `plan_recharge` |
+| M7 | placer les bornes de recharge des véhicules | PLM | `budgets`, `temps`, `isolees`, `bases`, `puissance_dispo`, `conso` | `stations`, `plan_recharge` |
 
 **Ordre d'exécution : M1 → M8 → M2 → M3 → M4 → M6 → M5 → M7.** C'est un ordre topologique du graphe ci-dessus : chaque module tourne après tous ceux dont il lit les sorties. M1 et M8 n'ont pas d'entrée amont et passent en premier ; M7 lit les sorties de M3, M5, M6 et M8 et passe en dernier.
 
@@ -136,7 +136,7 @@ sequenceDiagram
 
 **Un module absent ou en erreur ne bloque pas la chaîne.** Si `model.py` ne définit pas encore `solve`, le statut devient `non_implemente` ; si `solve` lève une exception, le statut devient `erreur` avec le message. Les modules suivants tournent sans ses sorties. Cela a permis d'intégrer les modules un par un, au fur et à mesure.
 
-**Préparation propre à un module.** M5 a besoin d'une base de départ, de points à livrer et de distances. En attendant sa version à plusieurs véhicules, le pipeline les prépare (`_preparer_m5`) : première base ouverte par M3, zones qui lui sont affectées et **atteignables dans les deux sens** (aller et retour, d'après les temps de M8), dans la limite de la capacité du véhicule.
+**Préparation propre à un module.** M5 a besoin de distances et de livraisons. Le pipeline les prépare (`_preparer_m5`) : il passe les kilomètres calculés par M8 et, avec une flotte de plusieurs véhicules, les quantités à livrer calculées par M3 (`approvisionnement_exact`). Pour la démonstration à un seul camion, il choisit la première base ouverte par M3 et des zones qui lui sont affectées et **atteignables dans les deux sens** (aller et retour, d'après les temps de M8), dans la limite de la capacité du véhicule.
 
 **En ligne de commande :** `python -m core.pipeline Tunis` affiche le tableau résumé.
 
@@ -145,7 +145,8 @@ sequenceDiagram
 | Dossier | Contenu | Usage |
 |---|---|---|
 | `data/base/` | `nodes.csv` (2 322 zones, 216 sites, coordonnées, population, risque, capacités, coûts), `roads.csv` (6 426 routes, temps, distance, inondée, sens) | données « réelles » de la Tunisie |
-| `data/mocks/` | ville fictive + sorties fictives de chaque module + paramètres (`m1_budget.json`, `m2_params.json`…) | tests, développement en parallèle |
+| `data/mocks/` | ville fictive + sorties fictives de chaque module + paramètres (`m1_budget.json`, `m2_params.json`, `m7_params.json`…) | tests, développement en parallèle |
+| `data/synthetic/` | portefeuille de projets de M1 (`m1_projets.csv`) et son budget, générés par `scripts/generate_m1_synthetic.py` sur les zones réelles | M1 |
 | `data/scenarios/` | `S0.json` à `S5.json` : modifications de paramètres par scénario | analyse de scénarios |
 
 **Filtre par gouvernorat.** Un modèle sur toute la Tunisie dépasserait la licence gratuite de Gurobi (2 000 variables). `core/loader.py` garde, pour un gouvernorat, les **40 zones** et les **8 sites candidats** les plus proches de son centre ; 24 gouvernorats sont disponibles (plus « Grand Tunis »).
@@ -156,11 +157,11 @@ sequenceDiagram
 
 ## 6. Interface (`app/`)
 
-- **Streamlit multipage** : `app/Home.py` (accueil) et une page par module dans `app/pages/` (`1_Budget.py` … `8_Evacuation.py`), plus `9_Scenarios.py` et `10_Dashboard.py`.
-- **Structure commune d'une page** : données → paramètres → résolution → indicateurs → carte et graphiques → tableaux et export.
+- **Streamlit multipage** : `app/Home.py` (accueil : choix du gouvernorat et du scénario, bouton **« Tout résoudre »** qui lance toute la chaîne, liens vers les modules) et une page par module dans `app/pages/` (`1_Budget.py` … `8_Evacuation.py`), plus `9_Scenarios.py` et `10_Dashboard.py` (indicateurs et export de toute la chaîne).
+- **Structure commune d'une page** (`core/ui.py` : en-tête, indicateurs, import de fichier, export, navigation) : données → paramètres → résolution → indicateurs → carte et graphiques → tableaux et export.
 - **Cartes** Folium (`core/maps.py`, partagé ; M8 a sa propre carte pour dessiner les itinéraires complets) et **graphiques** Plotly.
 - **Thème commun** (`.streamlit/config.toml`) : thème sombre, une palette partagée par toutes les pages et tous les graphiques, police Overpass.
-- **Export** Excel des résultats de chaque page.
+- **Export** Excel (et CSV) des résultats de chaque page.
 
 *(Captures d'écran : section d'Alaa.)*
 
@@ -176,46 +177,49 @@ smart-city-urgences/
 │   ├── pipeline.py         orchestrateur (run_pipeline)
 │   ├── loader.py           lecture des fichiers, filtre par gouvernorat
 │   ├── maps.py             cartes Folium partagées
-│   ├── scenarios.py        application d'un scénario
-│   ├── kpi.py, export.py   indicateurs et export globaux
+│   ├── ui.py               mise en page commune des pages
+│   ├── kpi.py, export.py   indicateurs et export
 ├── modules/
 │   ├── m1_budget/ … m8_evacuation/   un model.py (solve) par module
 ├── data/
 │   ├── base/               données de la Tunisie
 │   ├── mocks/              ville fictive + sorties fictives
+│   ├── synthetic/          projets de M1
 │   └── scenarios/          S0.json … S5.json
 ├── tests/                  pytest
 ├── report/                 chapitres du rapport (Markdown)
-├── scripts/check_gurobi.py vérifie l'installation et la licence Gurobi
+├── scripts/                check_gurobi.py (licence Gurobi), génération des données synthétiques
 ├── .streamlit/config.toml  thème de l'application
 └── requirements.txt
 ```
 
 ## 8. Tests et méthode de travail
 
-**87 tests** (`python -m pytest -q`) :
+**121 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
-| `test_pipeline.py` | 6 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, erreur si deux sorties ont le même nom, chaîne réelle sur Tunis |
+| `test_pipeline.py` | 14 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, erreur si deux sorties ont le même nom, chaîne réelle sur Tunis |
 | `test_m1_model.py`, `test_mock_m1.py` | 3 | M1 |
 | `test_m2_model.py` | 1 | M2 |
 | `test_m3_model.py`, `test_mock_m3.py` | 37 | M3 (PLNE, Kruskal comparé à networkx, scénarios) |
-| `test_m5_model.py` | 5 | M5 |
+| `test_m5_model.py`, `test_m5_flotte.py` | 13 | M5 (un camion, flotte de plusieurs véhicules) |
+| `test_m6_model.py` | 5 | M6 |
+| `test_m7_model.py` | 13 | M7 (contrat, charge fixe, budget, puissance, fenêtres, relaxation) |
 | `test_m8_model.py`, `test_m8_plne.py`, `test_page_m8.py` | 35 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, scénarios, page Streamlit) |
 
 **Méthode.** Le code est sur GitHub ; chaque membre travaille sur sa branche, et **chaque pull request est relue par un autre membre avant d'être fusionnée**. Personne ne pousse directement sur `main`. Les tests sont relancés avant chaque fusion.
 
 ## 9. État de la chaîne
 
-*(À mettre à jour avant le rendu.)* Au 7 décembre, sur Tunis, en crue moyenne :
+*(À mettre à jour avant le rendu.)* Au 8 décembre (`main`), sur Tunis et Sfax, en crue moyenne et en crue centennale :
 
 | Module | Statut |
 |---|---|
-| M1, M8, M2, M3, M5 | `optimal` |
-| M4, M6, M7 | `non_implemente` |
+| M1, M8, M2, M3, M6, M5, M7 | `optimal` |
+| M4 | `non_implemente` (en cours sur la branche `M4`) |
 
-La chaîne a été testée sur 6 gouvernorats (Tunis, Ariana, Sfax, Sousse, Kasserine, Tataouine), en crue moyenne et en crue centennale : aucune erreur.
+Aucune erreur : grâce au pipeline, l'absence de M4 n'empêche pas les autres modules de tourner.
 
 ## 10. Choix d'architecture
 

@@ -208,6 +208,7 @@ En S1, les 12 zones sans abri accessible sont **exactement les 12 zones isolées
 | Temps moyen jusqu'à l'abri | 14,7 min | 19,3 min | 9,8 min |
 | **M3** : bases ouvertes / coût | 3 / 285 000 DT | 3 / 285 000 DT | **2 / 181 000 DT** |
 | **M3** : zones sans route (accès nautique) | 0 | 12 | 35 |
+| **M3** : vivres à livrer par la route | 573 t | 480,6 t | 234,2 t |
 | **M5** : longueur de la tournée | 64,9 km | 50,8 km | 27,0 km |
 
 ### 8.2 Pourquoi S1 a été redéfini
@@ -221,7 +222,7 @@ La première version de S1 coupait **toutes** les routes inondées (35 % du rés
 Ces chiffres seraient incompréhensibles dans l'analyse des scénarios. Le plan définit d'ailleurs S1 comme « **plus** de routes coupées », pas toutes. La version proposée ne coupe que les routes inondées **entre deux zones de risque maximal (10)** et ralentit les autres × 2 :
 
 - S1 est **plus dur que S0 sans vider la ville** : 12 zones isolées, temps moyen +42 % (27,6 min contre 19,4 min), temps maximal +36 %.
-- M3 garde 3 bases et le même coût, mais 12 zones passent en accès nautique (information transmise à M4).
+- M3 garde 3 bases et le même coût de bases, mais 12 zones passent en accès nautique (information transmise à M4). Attention : l'objectif total de M3 (bases + radio + pénalité de pénurie) baisse en S1 (286 231 contre 378 666), car les vivres des zones isolées ne sont plus à livrer par la route. Il faut comparer le **coût des bases**, pas l'objectif total.
 - La tournée de M5 raccourcit (50,8 km contre 64,9 km) parce que les zones isolées ne sont plus livrables par la route, pas parce que la situation s'améliore.
 
 **À retenir pour l'analyse :** dans un scénario d'inondation, le temps moyen seul est trompeur. Il faut toujours le lire **avec le nombre de zones isolées**. La page 8 affiche un avertissement en ce sens.
