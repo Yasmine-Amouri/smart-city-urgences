@@ -226,6 +226,8 @@ for onglet, nom in zip(onglets, ["affectation", "sites", "approvisionnement", "l
 tampon = io.BytesIO()
 with pd.ExcelWriter(tampon, engine="openpyxl") as xl:
     for nom, df in tables.items():
+        if nom == "approvisionnement_exact":
+            continue  # Table interne utilisée par le pipeline M5.
         df.to_excel(xl, sheet_name=nom[:31], index=False)
     pd.DataFrame([k]).T.rename(columns={0: "valeur"}).to_excel(xl, sheet_name="kpis")
 st.download_button("Exporter (Excel)", tampon.getvalue(), "m3_resultats.xlsx",

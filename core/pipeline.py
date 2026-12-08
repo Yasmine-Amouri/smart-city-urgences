@@ -17,8 +17,9 @@ Règles :
 - Un module vide, ou qui plante, ne bloque pas la chaîne : son statut devient
   "non_implemente" ou "erreur" (avec le message), et les modules suivants
   tournent sans ses sorties.
-- Le portefeuille M1 synthétique est filtré sur les zones sélectionnées par le
-  chargeur régional. Les mocks de data/mocks/ gardent les IDs de ville fictive.
+- Par défaut, le pipeline charge le réseau géographique réel et le portefeuille
+  synthétique M1 filtré sur les zones sélectionnées. Pour tester la ville fictive,
+  fournir un ensemble cohérent de tables via data.
 """
 
 from __future__ import annotations
@@ -72,6 +73,8 @@ def charger_donnees(gouvernorat: str = "Tunis") -> dict:
                 graphe (voir modules/m3_bases/temps.py).
     - projets : portefeuille M1 synthétique associé aux mêmes zones retenues
                 par le chargeur régional.
+    - nodes_reseau : TOUS les nœuds du réseau (M8 lit leur risque pour décider
+                quelles routes inondées couper, voir risque_coupure).
     """
     nodes = load_directory(BASE, gouvernorat=gouvernorat)["nodes"]
     projets = pd.read_csv(SYNTHETIC / "m1_projets.csv")
@@ -81,6 +84,7 @@ def charger_donnees(gouvernorat: str = "Tunis") -> dict:
         "nodes": nodes,
         "roads": pd.read_csv(BASE / "roads.csv"),
         "projets": projets,
+        "nodes_reseau": pd.read_csv(BASE / "nodes.csv"),
     }
 
 
@@ -110,17 +114,30 @@ def _fusionner_params(params: Optional[dict]) -> dict:
 # --------------------------------------------------------------------------- #
 # Préparations propres à un module
 # --------------------------------------------------------------------------- #
-def _preparer_m5(data: dict, upstream: dict, params: dict) -> tuple[dict, dict]:
-    """M5 a besoin de distances, d'une base et d'une liste de points.
+def _preparer_m5(
+    data: dict, upstream: dict, params: dict, resultats: dict
+) -> tuple[dict, dict]:
+    """Passe les kilomètres de M8 et prépare les livraisons de M5.
 
-    Provisoire, en attendant la version à plusieurs véhicules : la base est la
-    première base ouverte par M3, et les points sont les zones que M3 lui
-    affecte, des plus petites demandes aux plus grandes, tant que la capacité
-    du véhicule le permet (10 points au plus).
+    Avec une flotte explicite, chaque lot de vivres vient du calcul de M3.
+    Pour la démonstration à un camion, une base et au plus dix points sont
+    choisis parmi les affectations de M3 si l'appelant ne les fournit pas.
     """
     temps = upstream.get("temps")
-    if temps is None or "distance_km" not in temps.columns:
+    colonnes = ["origine", "destination", "distance_km"]
+    if not isinstance(temps, pd.DataFrame) or not set(colonnes).issubset(temps.columns):
         raise ValueError("M5 : il faut les distances de M8 (sortie temps, colonne distance_km).")
+    donnees_m5 = {**data, "distances": temps[colonnes]}
+    if "flotte" in data:
+        lots = resultats.get("m3", {}).get("tables", {}).get("approvisionnement_exact")
+        if not isinstance(lots, pd.DataFrame):
+            raise ValueError(
+                "M5 : il faut les quantités d'approvisionnement calculées par M3. "
+                "Vérifiez le résultat de M3 et les colonnes demande_vivres_t et capacite_base."
+            )
+        donnees_m5["approvisionnement"] = lots
+        return donnees_m5, params
+
     bases, affectation = upstream.get("bases"), upstream.get("affectation")
     if bases is None or affectation is None or bases.empty:
         raise ValueError("M5 : il faut les bases ouvertes et l'affectation de M3.")
@@ -150,7 +167,7 @@ def _preparer_m5(data: dict, upstream: dict, params: dict) -> tuple[dict, dict]:
                              f"la capacité du véhicule ({p['capacite_t']} t).")
         p["points"] = points
 
-    return {**data, "distances": temps[["origine", "destination", "distance_km"]]}, p
+    return donnees_m5, p
 
 
 PREPARATIONS = {"m5": _preparer_m5}
@@ -176,17 +193,20 @@ def _echec(statut: str, message: str, debut: float) -> dict:
             "temps_s": round(time.perf_counter() - debut, 3), "erreur": message}
 
 
-def _executer(module: str, solve: Solveur, data: dict, upstream: dict, params: dict) -> dict:
+def _executer(
+    module: str, solve: Solveur, data: dict, upstream: dict, params: dict, resultats: dict
+) -> dict:
     debut = time.perf_counter()
     if solve is None:
-        return _echec("non_implemente", f"{module} : model.py ne définit pas encore solve().", debut)
+        return _echec("non_implemente", f"{module} : model.py ne définit pas encore solve().",
+                      debut)
     if isinstance(solve, Exception):
         return _echec("erreur", f"{module} : import impossible ({type(solve).__name__}: {solve})",
                       debut)
     try:
         d, p = data, params
         if module in PREPARATIONS:
-            d, p = PREPARATIONS[module](data, upstream, params)
+            d, p = PREPARATIONS[module](data, upstream, params, resultats)
         resultat = dict(solve(d, dict(upstream), p))
     except Exception as erreur:
         return _echec("erreur", f"{type(erreur).__name__}: {erreur}", debut)
@@ -202,6 +222,8 @@ def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
 
     Args:
         data: tables communes ; chargées avec charger_donnees(gouvernorat) si absent.
+              Ajouter une table "flotte" (vehicule, base, capacite_t, kwh_par_km)
+              pour activer les tournées à plusieurs camions.
         params: {"m3": {"T_max_min": 20}, ...} ; complète params_par_defaut().
         gouvernorat: utilisé seulement si data n'est pas fourni.
         solveurs: pour les tests, remplace les vraies fonctions solve.
@@ -225,7 +247,7 @@ def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
     upstream: dict = {}
     resultats: dict[str, dict] = {}
     for module in ORDRE:
-        res = _executer(module, solveurs.get(module), data, upstream, p.get(module, {}))
+        res = _executer(module, solveurs.get(module), data, upstream, p.get(module, {}), resultats)
         resultats[module] = res
         sorties = res.get("outputs") or {}
         if not sorties:

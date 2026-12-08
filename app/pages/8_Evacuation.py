@@ -22,13 +22,20 @@ if str(RACINE) not in sys.path:
     sys.path.insert(0, str(RACINE))
 
 from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
-from modules.m8_evacuation.carte import (COULEUR_ACCESSIBLE, COULEUR_APRES,  # noqa: E402
+from modules.m8_evacuation.carte import (COULEUR_ABRI, COULEUR_ACCESSIBLE,  # noqa: E402
+                                         COULEUR_APRES,
                                          COULEUR_AVANT, COULEUR_COUPEE, COULEUR_EAU,
                                          COULEUR_ISOLEE, carte_evacuation, positions)
-from modules.m8_evacuation.model import PARAMS_DEFAUT, solve  # noqa: E402
+from modules.m8_evacuation.graphe import routes_a_couper  # noqa: E402
+from modules.m8_evacuation.model import PARAMS_DEFAUT, abris_par_type, solve  # noqa: E402
 
 BASE = RACINE / "data" / "base"
 MOCKS = RACINE / "data" / "mocks"
+CRUES = {
+    "s0": "Crue moyenne (S0) : routes inondées ralenties",
+    "s1": "Crue centennale (S1 proposé) : routes très exposées coupées",
+    "tout": "Crue centennale, ancienne version : toutes les routes inondées coupées",
+}
 REEL = "Tunisie — un gouvernorat (data/base)"
 FICTIF = "Ville fictive (data/mocks)"
 
@@ -52,12 +59,14 @@ def _donnees(source: str, gouvernorat: str):
 
 
 @st.cache_data(show_spinner="Calcul des plus courts chemins…")
-def _m8(source: str, gouvernorat: str, facteur: float, coupees: bool, centre: str,
-        paires_plne: int):
-    selection, roads, _ = _donnees(source, gouvernorat)
-    return solve({"nodes": selection, "roads": roads}, {},
-                 {"facteur_inondation": facteur, "routes_coupees": coupees,
-                  "centre_node": centre, "paires_plne": paires_plne})
+def _m8(source: str, gouvernorat: str, facteur: float, toutes_coupees: bool, coupure,
+        centre: str, paires_plne: int, abris=None):
+    selection, roads, tous = _donnees(source, gouvernorat)
+    return solve({"nodes": selection, "roads": roads, "nodes_reseau": tous}, {},
+                 {"facteur_inondation": facteur, "routes_coupees": toutes_coupees,
+                  "risque_coupure": coupure, "centre_node": centre,
+                  "paires_plne": paires_plne,
+                  "abris": list(abris) if abris is not None else None})
 
 
 with st.expander("Données", expanded=False):
@@ -99,7 +108,8 @@ LIBELLES = {
     "temps_relaxation_min": "Relaxation linéaire (min)",
     "relaxation_entiere": "Relaxation déjà entière", "identiques": "Mêmes temps",
     "nb_arcs_sous_graphe": "Arcs du sous-graphe", "calcul_dijkstra_s": "Calcul Dijkstra (s)",
-    "calcul_plne_s": "Calcul Gurobi (s)",
+    "calcul_plne_s": "Calcul Gurobi (s)", "abri": "Abri", "abri_node": "Nœud de l'abri",
+    "abri_nom": "Nom de l'abri",
 }
 KPI_LIBELLES = {
     "centre_node": "Centre de commandement", "nb_noeuds_graphe": "Nœuds du graphe",
@@ -108,7 +118,10 @@ KPI_LIBELLES = {
     "nb_lieux_selectionnes": "Lieux sélectionnés", "nb_paires_reliees": "Trajets possibles",
     "nb_zones_isolees": "Zones isolées", "temps_moyen_min": "Temps moyen (min)",
     "temps_max_min": "Temps maximal (min)", "verification_plne": "Contrôle par Gurobi",
-    "temps_calcul_s": "Temps de calcul (s)",
+    "temps_calcul_s": "Temps de calcul (s)", "nb_routes_coupees": "Routes coupées",
+    "temps_moyen_abri_min": "Temps moyen jusqu'à l'abri (min)",
+    "temps_max_abri_min": "Temps maximal jusqu'à l'abri (min)",
+    "nb_zones_sans_abri": "Zones sans abri accessible",
 }
 
 
@@ -119,12 +132,22 @@ def _lisible(df: pd.DataFrame) -> pd.DataFrame:
 # ---- 2) Paramètres ----------------------------------------------------------
 with st.sidebar:
     st.header("Paramètres")
-    crue = st.radio("Inondation", ["Crue moyenne (S0) : routes inondées ralenties",
-                                   "Crue centennale (S1) : routes inondées coupées"])
-    coupees = crue.startswith("Crue centennale")
+    crue = st.radio("Inondation", list(CRUES), format_func=CRUES.get,
+                    help="La crue centennale proposée coupe seulement les routes inondées "
+                         "entre deux zones très exposées ; l'ancienne version les coupait "
+                         "toutes (35 % du réseau).")
+    toutes_coupees = crue == "tout"
+    coupure = None
+    if crue == "s1":
+        coupure = st.slider("Couper une route si ses deux bouts ont un risque ≥", 6, 10, 10,
+                            help="Risque d'inondation des zones, de 6 à 10 dans les données. "
+                                 "Les sites ont un risque 0 : leurs routes ne sont jamais "
+                                 "coupées.")
     facteur = st.slider("Ralentissement d'une route inondée (×)", 1.0, 5.0,
-                        float(PARAMS_DEFAUT["facteur_inondation"]), 0.1, disabled=coupees,
-                        help="Temps de parcours d'une route inondée multiplié par ce facteur.")
+                        2.0 if crue == "s1" else float(PARAMS_DEFAUT["facteur_inondation"]),
+                        0.1, disabled=toutes_coupees, key=f"facteur_{crue}",
+                        help="Temps de parcours d'une route inondée non coupée multiplié "
+                             "par ce facteur.")
     centre = st.selectbox("Centre de commandement", zones["node"].tolist(), index=0,
                           format_func=_libelle,
                           help="Par défaut : la zone la plus peuplée (comme M3).")
@@ -132,13 +155,23 @@ with st.sidebar:
                                   int(PARAMS_DEFAUT["paires_plne"]),
                                   help="Les N trajets les plus longs depuis le centre sont "
                                        "recalculés par Gurobi. 0 = pas de vérification.")
+    sites_sel = selection[selection["type"] == "site"]
+    par_type = abris_par_type(sites_sel)
+    choix_abris = st.multiselect(
+        "Sites servant d'abri", sites_sel["site"].tolist(), default=par_type,
+        format_func=lambda s: sites_sel.set_index("site").at[s, "nom"],
+        help="Les données n'ont pas de type « abri ». Par défaut : les sites qui peuvent "
+             "accueillir des évacués (hôpitaux, centres de santé, protection civile, "
+             "casernes), sans les cabinets, laboratoires ni pharmacies.")
+    abris = tuple(choix_abris) if choix_abris else ("aucun",)
     afficher_routes = st.checkbox("Dessiner les routes sur la carte", True,
                                   help="Décocher si la carte est lente.")
 
 # ---- 3) Résolution (avant et après inondation) ------------------------------
 try:
-    apres = _m8(source, gouv, float(facteur), coupees, centre, int(paires_plne))
-    avant = _m8(source, gouv, 1.0, False, centre, 0)
+    apres = _m8(source, gouv, float(facteur), toutes_coupees, coupure, centre,
+                int(paires_plne), abris)
+    avant = _m8(source, gouv, 1.0, False, None, centre, 0, abris)
 except (ValueError, KeyError) as e:
     st.error(f"M8 n'a pas pu tourner : {e}")
     st.stop()
@@ -149,8 +182,10 @@ n_lieux = ka["nb_lieux_selectionnes"]
 
 # ---- Phrase-résultat en tête de page ----------------------------------------
 lieu = gouv if source == REEL else "Ville fictive"
-scenario = "crue centennale" if coupees else \
-    f"crue moyenne (routes inondées × {_fr(facteur, 1).removesuffix(',0')})"
+fois = _fr(facteur, 1).removesuffix(",0")
+scenario = {"s0": f"crue moyenne (routes inondées × {fois})",
+            "s1": "crue centennale",
+            "tout": "crue centennale, toutes routes inondées coupées"}[crue]
 if ka["nb_zones_isolees"]:
     constat.subheader(f"{lieu}, {scenario} : {ka['nb_zones_isolees']} zones sur {len(zones)} "
                       "sont coupées du centre de commandement.")
@@ -160,6 +195,8 @@ elif kv["temps_moyen_min"] and ka["temps_moyen_min"]:
                       f"{hausse:.0f} % de temps en plus.")
 
 # ---- 4) KPI -----------------------------------------------------------------
+
+
 def _ecart(n: int, suffixe: str = ""):
     """Delta affiché seulement s'il y a un changement par rapport à avant l'inondation."""
     return f"{n:+d}{suffixe}".replace("-", "−") if n else None
@@ -176,9 +213,10 @@ c[2].metric("Temps moyen d'un trajet", f"{_fr(moy_a)} min" if moy_a else "—",
             f"+{_fr(moy_a - moy_v)} min" if moy_a and moy_v and moy_a > moy_v
             else (f"−{_fr(moy_v - moy_a)} min" if moy_a and moy_v and moy_a < moy_v else None),
             delta_color="inverse")
+nb_coupees = ka["nb_routes_coupees"]
 c[3].metric("Routes inondées", _fr(ka["nb_routes_inondees"], 0),
-            "coupées" if coupees else f"temps × {_fr(facteur, 1).removesuffix(',0')}",
-            delta_color="off")
+            f"{_fr(nb_coupees, 0)} coupées" + ("" if toutes_coupees else f", autres × {fois}")
+            if nb_coupees else f"temps × {fois}", delta_color="off")
 controle = ka["verification_plne"]
 if controle.startswith("OK"):
     controle = ("réussi, Gurobi trouve les mêmes temps que Dijkstra et la relaxation "
@@ -246,11 +284,17 @@ if trajet_a:
 else:
     c[1].error("Aucune route après l'inondation : trajet impossible (équipe nautique, M4).")
 
+risques = dict(zip(tous["node"], tous["risque"]))
+masque_coupees = routes_a_couper(roads, toutes_coupees, risques, coupure)
+vue = st.radio("Sur la carte", ["Trajet choisi", "Évacuation de chaque zone vers son abri"],
+               horizontal=True)
+vue_abris = vue != "Trajet choisi"
+chemins_abris = [c.split(">") for c in ta["abris"]["chemin"].dropna()] if vue_abris else None
 carte = carte_evacuation(positions(tous), selection, roads, ta["accessibilite"],
-                         ka["centre_node"], coupees,
-                         chemin_apres=trajet_a[2] if trajet_a else None,
-                         chemin_avant=trajet_v[2] if trajet_v else None,
-                         afficher_routes=afficher_routes)
+                         ka["centre_node"], masque_coupees,
+                         chemin_apres=trajet_a[2] if trajet_a and not vue_abris else None,
+                         chemin_avant=trajet_v[2] if trajet_v and not vue_abris else None,
+                         afficher_routes=afficher_routes, chemins_abris=chemins_abris)
 st_folium(carte, height=560, use_container_width=True, returned_objects=[])
 
 
@@ -268,10 +312,11 @@ def _pastille(couleur: str, texte: str, forme: str = "ligne") -> str:
 
 
 legende = [
-    _pastille(COULEUR_APRES, "trajet après inondation"),
-    _pastille(COULEUR_AVANT, "trajet avant", "tirets"),
-    _pastille(COULEUR_EAU, "route inondée ralentie") if not coupees
-    else _pastille(COULEUR_COUPEE, "route inondée coupée", "tirets"),
+    _pastille(COULEUR_ABRI, "évacuation vers l'abri le plus proche") if vue_abris else "",
+    _pastille(COULEUR_APRES, "trajet après inondation") if not vue_abris else "",
+    _pastille(COULEUR_AVANT, "trajet avant", "tirets") if not vue_abris else "",
+    _pastille(COULEUR_EAU, "route inondée ralentie") if not toutes_coupees else "",
+    _pastille(COULEUR_COUPEE, "route inondée coupée", "tirets") if nb_coupees else "",
     _pastille(COULEUR_ACCESSIBLE, "zone accessible", "point"),
     _pastille(COULEUR_ISOLEE, "zone isolée", "point"),
 ]
@@ -323,17 +368,60 @@ with g2:
         st.caption("Ces zones ne sont plus reliées au centre par la route : M3 les exclut des "
                    "sites, M4 leur envoie une équipe nautique.")
 
-# ---- 7) Tableaux + export ---------------------------------------------------
+# ---- 7) Évacuation vers l'abri le plus proche -------------------------------
+abris_a = ta["abris"]
+sans_abri = ka["nb_zones_sans_abri"]
+moy_abri, max_abri = ka["temps_moyen_abri_min"], ka["temps_max_abri_min"]
+if moy_abri is None:
+    st.subheader("Aucune zone ne peut rejoindre un abri par la route.")
+elif sans_abri:
+    st.subheader(f"{sans_abri} zone{'s' if sans_abri > 1 else ''} sans abri accessible ; "
+                 f"les autres rejoignent le leur en {_fr(moy_abri)} min en moyenne.")
+else:
+    pire_abri = abris_a.loc[abris_a["temps_min"].idxmax()]
+    st.subheader(f"Chaque zone rejoint un abri en {_fr(moy_abri)} min en moyenne ; "
+                 f"au pire {_fr(max_abri)} min ({pire_abri['nom']}).")
+st.caption("Abri = site le plus rapide à rejoindre depuis la zone, parmi ceux qui peuvent "
+           "accueillir (hôpital, centre de santé, protection civile, caserne ; liste modifiable "
+           "dans la barre latérale). Les données n'ont pas de type « abri ». "
+           "Choisissez « Évacuation "
+           "de chaque zone vers son abri » au-dessus de la carte pour voir les itinéraires.")
+c = st.columns(3)
+moy_abri_v = kv["temps_moyen_abri_min"]
+c[0].metric("Temps moyen jusqu'à l'abri", f"{_fr(moy_abri)} min" if moy_abri else "—",
+            f"+{_fr(moy_abri - moy_abri_v)} min" if moy_abri and moy_abri_v
+            and moy_abri > moy_abri_v else None, delta_color="inverse")
+c[1].metric("Temps maximal", f"{_fr(max_abri)} min" if max_abri else "—")
+c[2].metric("Zones sans abri accessible", f"{sans_abri} sur {len(zones)}",
+            _ecart(sans_abri - kv["nb_zones_sans_abri"]), delta_color="inverse")
+par_abri = (abris_a.dropna(subset=["abri"]).groupby("abri_nom")
+            .agg(zones=("zone", "count"), temps_moyen_min=("temps_min", "mean"))
+            .sort_values("zones", ascending=False).reset_index())
+g1, g2 = st.columns([2, 3])
+with g1:
+    st.markdown("**Zones accueillies par abri**")
+    st.dataframe(par_abri.rename(columns={"abri_nom": "Abri", "zones": "Zones",
+                                          "temps_moyen_min": "Temps moyen (min)"}),
+                 hide_index=True, width="stretch")
+with g2:
+    st.markdown("**Les zones les plus loin de leur abri**")
+    plus_loin = abris_a.sort_values("temps_min", ascending=False, na_position="first").head(10)
+    st.dataframe(_lisible(plus_loin[["nom", "abri_nom", "temps_min", "distance_km"]]),
+                 hide_index=True, width="stretch")
+
+# ---- 8) Tableaux + export ---------------------------------------------------
 st.subheader("Résultats")
-onglets = st.tabs(["Accessibilité", "Avant / après", "Temps", "Chemins", "Vérification PLNE"])
+onglets = st.tabs(["Accessibilité", "Avant / après", "Temps", "Chemins", "Vérification PLNE",
+                   "Abris"])
 contenus = [ta["accessibilite"], comparaison, ta["temps"], ta["chemins"],
-            ta["verification_plne"]]
+            ta["verification_plne"], ta["abris"]]
 for onglet, df in zip(onglets, contenus):
     with onglet:
         st.dataframe(_lisible(df), width="stretch", hide_index=True)
 with onglets[4]:
     st.caption("Même plus court chemin résolu par Gurobi sur un sous-graphe autour du chemin "
-               "de Dijkstra (licence limitée à 2000 variables). « Relaxation déjà entière » : avec x "
+               "de Dijkstra (licence limitée à 2000 variables). "
+               "« Relaxation déjà entière » : avec x "
                "continu entre 0 et 1, Gurobi trouve déjà une solution entière (matrice "
                "d'incidence totalement unimodulaire).")
 
@@ -341,7 +429,7 @@ tampon = io.BytesIO()
 with pd.ExcelWriter(tampon, engine="openpyxl") as xl:
     for nom, df in [("Accessibilité", ta["accessibilite"]), ("Avant-après", comparaison),
                     ("Temps", ta["temps"]), ("Chemins", ta["chemins"]),
-                    ("Vérification PLNE", ta["verification_plne"])]:
+                    ("Vérification PLNE", ta["verification_plne"]), ("Abris", ta["abris"])]:
         _lisible(df).to_excel(xl, sheet_name=nom, index=False)
     pd.DataFrame({"Indicateur": [KPI_LIBELLES.get(k, k) for k in ka],
                   "Valeur": list(ka.values())}).to_excel(xl, sheet_name="Indicateurs",
