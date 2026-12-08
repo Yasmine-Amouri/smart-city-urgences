@@ -6,7 +6,21 @@
 
 Une **ville intelligente** (*smart city*) s'appuie sur des données (capteurs, réseau routier, réseau électrique, population) pour prendre de meilleures décisions. La **gestion des urgences** en est l'un des usages les plus utiles : quand une catastrophe arrive, les décisions doivent être prises vite, avec des moyens limités (budget, équipes, véhicules, énergie), et une mauvaise décision se paie en temps de réponse, donc en vies.
 
-Nous avons choisi l'**inondation** comme catastrophe de référence. C'est un risque réel en Tunisie : de fortes pluies peuvent, en quelques heures, couper des routes, isoler des quartiers et priver d'électricité des sites critiques comme les hôpitaux. *(Ajouter ici, si besoin, un ou deux événements récents avec leur source.)*
+Nous avons choisi l'**inondation** comme catastrophe de référence. C'est un risque réel en Tunisie : de fortes pluies peuvent, en quelques heures, couper des routes, isoler des quartiers et priver d'électricité des sites critiques comme les hôpitaux. Deux épisodes récents le montrent :
+
+- **Septembre 2018, Nabeul (cap Bon).** Le 22 septembre, jusqu'à environ 200 mm de pluie tombent en une journée, les plus fortes précipitations depuis le début des relevés de l'Institut national de la météorologie en 1995. Cinq personnes meurent. De nombreuses routes du gouvernorat, la voie ferrée et l'accès par autoroute depuis Tunis sont coupés ; la gouverneure estime ensuite que 20 à 25 % des routes classées du gouvernorat ont été détruites [1, 2, 3, 4].
+- **Janvier 2026, Grand Tunis, Nabeul et Monastir.** À partir du 19 janvier, certaines régions reçoivent leurs plus fortes pluies depuis 1950 : 206 mm tombent à Sidi Bou Saïd, près de Tunis, en moins de deux jours. Le bilan du 21 janvier est de cinq morts (quatre à Moknine, un à Nabeul) et quatre disparus ; environ 350 personnes bloquées par les eaux sont secourues et les cours sont suspendus dans 15 des 24 gouvernorats [5, 6].
+
+Ces deux épisodes contiennent exactement les phénomènes que l'application modélise : des **routes coupées ou ralenties** et des **zones isolées** (M8), des **secours à organiser** sur un réseau dégradé (M3, M4, M5), et des **pluies exceptionnelles** qui justifient un scénario de crue centennale (S1).
+
+*Sources :*
+
+- [1] ReliefWeb (OCHA), « Tunisia: Flash Floods – Sep 2018 », https://reliefweb.int/disaster/ff-2018-000158-tun
+- [2] Al Jazeera, « Tunisia: Record rainfall causes deadly floods », 23 septembre 2018, https://www.aljazeera.com/news/2018/09/tunisia-record-rainfall-deadly-floods-180923085352897.html
+- [3] Hespress (AFP), « Tunisie : des pluies inondent Nabeul, un mort », 23 septembre 2018, https://fr.hespress.com/16866-tunisie-des-pluies-inondent-nabeul-un-mort.html
+- [4] Webdo (TAP), « Nabeul : jusqu'à 25 % des routes détruites, les dégâts se chiffrent en centaines de millions », 30 septembre 2018, https://www.webdo.tn/fr/actualite/national/nabeul-jusqua-25-des-routes-detruites-les-degats-se-chiffrent-en-centaines-de-millions/153356/
+- [5] The New Arab (AFP), « Tunisia flood death toll rises to five, with four missing », 21 janvier 2026, https://www.newarab.com/news/tunisia-flood-death-toll-rises-five-four-missing
+- [6] Türkiye Today (AFP), « Flooding in Tunisia kills four; Algeria, Libya report severe weather impacts », 21 janvier 2026, https://www.turkiyetoday.com/lifestyle/flooding-in-tunisia-kills-four-algeria-libya-report-severe-weather-impacts-3213274
 
 ## 2. Problématique
 
