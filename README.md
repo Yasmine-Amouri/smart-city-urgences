@@ -450,6 +450,7 @@ res = solve({"nodes": nodes, "roads": roads}, upstream, {"T_max_min": 30})
 ```bash
 python -m pytest tests/test_m3_model.py tests/test_mock_m3.py -v
 streamlit run app/Home.py   # puis la page « Bases » : ville fictive ou gouvernorat réel
+<<<<<<< Updated upstream
 ```
 
 # Module M7 — Bornes de recharge des véhicules d'urgence (PLM, charge fixe)
@@ -640,6 +641,222 @@ L'accueil (`app/Home.py`) permet de choisir un gouvernorat et un scénario, puis
 `{"m3": {...}, "m7": {...}}` (ou `{"params": {...}}`). Le résultat est gardé dans
 `st.session_state["pipeline"]` pour le tableau de bord et la comparaison des scénarios.
 
+
+
+# Module M4 — Ordonnancement des interventions (PLM, machines parallèles)
+
+## Objectif
+
+Une fois les capteurs placés (M2) et les bases ouvertes (M3), il faut décider **quelle équipe
+traite quelle intervention, et dans quel ordre**. M4 minimise le **retard total pondéré par
+l'urgence** : une intervention terminée après son échéance coûte son retard multiplié par sa
+priorité. Les équipes sont des *machines parallèles*, les interventions des *jobs* (notion du
+cours CH3 : ordonnancement de machines, contraintes « si… alors » par grand `M`). C'est un
+**PLM** (variables binaires et continues), résolu avec Gurobi.
+
+Chaîne dans le pipeline : `M1 → M8 → M2 → M3 → M4 → M6 → M5 → M7`. M4 ne dépend d'aucun budget
+de M1 ; il reçoit les sorties de M8, M2 et M3 et renvoie `planning` (lu par les KPI).
+
+## Fichiers M4
+
+| Fichier | Rôle |
+|---|---|
+| `modules/m4_ordonnancement/model.py` | Construit l'instance (`construire_instance`), formule et résout le PLM (`solve`). |
+| `app/pages/4_Ordonnancement.py` | Page Streamlit : données, paramètres, bouton Résoudre, KPI, diagramme de Gantt, tableaux et export. |
+| `data/mocks/interventions.csv` | Liste des interventions de la ville fictive, lue directement par `model.py`. |
+| `data/mocks/nodes.csv`, `m3_bases.csv`, `m8_temps.csv`, `m8_isolees.csv`, `m2_couverture.csv` | Entrées amont de la ville fictive. |
+| `core/contracts.py` | Contrat de la sortie `planning`, vérifié par `check_outputs("m4", …)`. |
+| `tests/test_m4_model.py` | Tests du modèle (19 tests). |
+
+## Données d'entrée
+
+| Entrée | Origine | Usage |
+|---|---|---|
+| `nodes` (zone, risque, population, `duree_intervention_h`, lat, lon) | données communes | zones à traiter, durées sur place, coordonnées des bases |
+| `temps` (origine, destination, temps_min) | M8 | temps de trajet base → zone |
+| `isolees` (zone) | M8 | zones sans route : seules les équipes nautiques les atteignent |
+| `couverture` (zone, heure_detection_h) | M2 | heure de détection `r(i)` ; défaut 0 h si la zone est absente |
+| `bases` (base) | M3 | bases ouvertes où sont rattachées les équipes |
+| `interventions` (optionnelle) | `data/mocks/interventions.csv` | liste fournie des interventions (voir ci-dessous) |
+
+### `interventions.csv`
+
+Colonnes : `intervention` (I01, I02, …), `zone`, `heure_detection_h`, `duree_h`, `priorite`,
+`echeance_h`, et `isolee` (0/1, facultative). Le fichier de la ville fictive contient les huit
+zones classées par `population × risque` décroissant ; les valeurs suivent exactement les
+règles de calcul par défaut :
+
+```text
+r(i) = heure de détection M2          dur(i) = duree_intervention_h de la zone
+w(i) = max(risque, 1)                 d(i)   = r + dur + max(0,5 ; délai_max × (1 − risque/10))
+```
+
+**M4 lit lui-même ce fichier** (`params["fichier_interventions"]`, par défaut
+`data/mocks/interventions.csv`) : ni la page ni le pipeline n'ont à le transmettre.
+
+- Le fichier n'est utilisé que s'il existe et si **toutes ses zones sont dans `nodes`**. Sur le
+  réseau tunisien (zones `Z0001`, …) ce n'est pas le cas : M4 calcule alors les interventions
+  comme avant. `fichier_interventions = None` force le calcul.
+- Une table passée dans `data["interventions"]` ou `upstream["interventions"]` est prioritaire
+  et utilisée telle quelle.
+- La liste lue est limitée aux `nb_interventions × facteur_interventions` premières lignes (le
+  fichier étant déjà classé par urgence). `delai_max_h` ne sert plus : les échéances viennent du
+  fichier.
+- La détection de M2, si elle est fournie, reste prioritaire : elle remplace
+  `heure_detection_h` et décale l'échéance d'autant.
+
+## Formulation mathématique
+
+**Ensembles et paramètres.** `I` : interventions ; `K` : équipes. `r(i)` heure de détection,
+`d(i)` échéance, `w(i)` priorité, `dur(i)` durée sur place, `trajet(i,k)` temps de la base de `k`
+à la zone de `i` (en heures, d'après M8), `nautique(k) ∈ {0,1}`.
+
+**Équipes.** `nb_equipes` équipes (5 par défaut) réparties **à tour de rôle** sur les bases
+ouvertes par M3 ; les `nb_nautiques` premières (2 par défaut) sont nautiques. Une équipe
+terrestre ne peut traiter une zone que s'il existe un trajet routier M8 et que la zone n'est pas
+isolée. Une équipe nautique atteint toute zone sans route à vol d'oiseau (`haversine`) à
+`vitesse_nautique_kmh = 15 km/h`. Une intervention qu'aucune équipe ne peut atteindre est
+écartée et signalée dans la table `non_traitees`.
+
+**Variables.**
+
+```text
+a[i,k] ∈ {0,1}   l'intervention i est confiée à l'équipe k
+z[i,j] ∈ {0,1}   (i < j) i passe avant j si elles sont sur la même équipe
+S[i] ≥ 0         heure de début de i
+T[i] ≥ 0         retard de i
+D(i) = dur(i) + Σ_k trajet(i,k)·a[i,k]      (durée totale, linéaire en a)
+```
+
+**Objectif.**
+
+```text
+min  Σ_i w(i)·T[i]  +  ε·Σ_i ( S[i] + D(i) )          ε = 1e-4
+```
+
+Le second terme ne sert qu'à départager les plans équivalents (plans compacts, sans trous
+inutiles) ; il est retiré du retard pondéré affiché.
+
+**Contraintes.**
+
+| Condition | Expression |
+|---|---|
+| Une seule équipe par intervention | `Σ_k a[i,k] = 1` |
+| Compétence | `a[i,k] = 0` si l'équipe `k` ne peut pas atteindre `i` |
+| Pas de début avant la détection | `S[i] ≥ r(i)` |
+| Retard | `T[i] ≥ S[i] + D(i) − d(i)` |
+| Non-chevauchement (même équipe) | `S[j] ≥ S[i] + D(i) − M(1 − z[i,j]) − M(2 − a[i,k] − a[j,k])` et la contrainte symétrique avec `z[i,j]` |
+
+`M = max r + Σ_i (dur(i) + trajet maximal compétent)` est une borne sur n'importe quelle date de
+début. Les deux contraintes de non-chevauchement sont inactives si `i` et `j` ne sont pas sur la
+même équipe `k` : c'est la forme « si… alors » du cours.
+
+## Relaxation linéaire (analyse CH3)
+
+`solve` résout aussi la relaxation (binaires relâchées en continues) et rapporte
+`valeur_relaxation` et `ecart_relaxation_pct`. Les contraintes à grand `M` rendent cette
+relaxation **très faible** : elle vaut 0 sur la ville fictive (écart de 100 % avec l'optimum
+entier) car un `z` fractionnaire annule les contraintes de non-chevauchement. La borne ne guide
+donc presque pas le branch-and-bound, ce qui explique le nombre de nœuds explorés quand le nombre
+d'équipes baisse (tableau de sensibilité ci-dessous).
+
+## Interface d'appel et sorties
+
+```python
+from modules.m4_ordonnancement.model import PARAMS_DEFAUT, solve
+res = solve({"nodes": nodes}, upstream, params)
+res["outputs"]["planning"]   # intervention, equipe, debut_h, fin_h, retard_h -> KPI
+```
+
+`upstream` peut être à plat (`upstream["temps"]`) ou rangé par module
+(`upstream["m8"]["temps"]`). Paramètres principaux (`PARAMS_DEFAUT`) : `nb_interventions` (12),
+`facteur_interventions` (1,0 ; S1 : 1,6), `nb_equipes` (5), `nb_nautiques` (2), `delai_max_h`
+(6 h), `time_limit_s` (10 s), `mip_gap` (0), `fichier_interventions`.
+
+Tables affichées : `planning`, `interventions` (détection, durée, échéance, priorité, zone
+isolée), `equipes` (base, nautique), `non_traitees`. KPI : `retard_total_pondere`,
+`nb_en_retard`, `temps_reponse_moyen_h`, `temps_reponse_max_h`, `fin_derniere_h`,
+`nb_interventions`, `nb_non_traitees`, `nb_equipes`, `gap`, `noeuds_bb`, `valeur_relaxation`,
+`ecart_relaxation_pct`, `temps_calcul_s`. Statuts : `optimal`, `time_limit` (solution valide
+trouvée avant la preuve d'optimalité), `infeasible` (aucune intervention traitable).
+
+## Résultats (S0)
+
+**Ville fictive** (8 zones, 6 sites, 5 équipes dont 2 nautiques) : optimum prouvé (gap 0 %),
+retard total pondéré **18,4 h pondérées**, 2 interventions en retard sur 8, temps de réponse
+moyen **1,0 h** (max 4,1 h), dernière intervention terminée à **8,52 h**. Résolution en moins
+d'une seconde.
+
+| Équipe (base) | Interventions (début → fin, h) | Retard |
+|---|---|---|
+| E1 (S02, nautique) | I04 (0,5 → 5,23) | 0 |
+| E2 (S03, nautique) | I01 (0,5 → 4,60), I08 (4,60 → 7,80) | I08 : 1,9 h |
+| E3 (S05) | I07 (0,5 → 3,22), I03 (3,22 → 6,80) | I03 : 1,0 h |
+| E4 (S06) | I02 (0,5 → 5,57) | 0 |
+| E5 (S02) | I05 (0,5 → 5,18), I06 (5,18 → 8,52) | 0 |
+
+Vérification : 6 × 1,9 + 7 × 1,0 = 18,4. I06 (zone Z06, non couverte par les capteurs) n'est
+détectée qu'à 4 h mais reste à l'heure.
+
+**Sensibilité sur la ville fictive**
+
+| Cas | Retard pondéré | En retard | Remarque |
+|---|---:|---:|---|
+| Référence (5 équipes) | 18,4 | 2 / 8 | optimal, < 1 s |
+| 2 équipes (dont 1 nautique) | 266,2 | 6 / 8 | optimal mais ≈ 9 s et > 140 000 nœuds |
+| Z02 et Z07 isolées | 26,3 | 3 / 8 | les équipes nautiques absorbent les zones isolées |
+| Z02 et Z07 isolées, aucune équipe nautique | 0,0 | 0 / 6 | **2 interventions écartées** (`non_traitees`) : le retard nul est trompeur |
+
+**Tunis (chaîne réelle M1 → M3, 12 interventions)** : les zones `Z0001`, … ne figurent pas dans
+`interventions.csv`, M4 calcule donc ses interventions. La limite de 10 s est atteinte
+(`time_limit`, gap proche de 100 %) : retard pondéré **253,6**, 7 en retard sur 12, réponse
+moyenne 2,36 h (max 11,2 h), fin à 17,2 h. Le planning est valide mais **non prouvé optimal** ;
+les chiffres de Tunis sont à lire comme une borne supérieure.
+
+## Scénarios
+
+| Scénario | Effet sur M4 |
+|---|---|
+| S1 — crue centennale | `facteur_interventions = 1,6` : 19 interventions au lieu de 12 sur Tunis. Retard pondéré **1 068,3**, 14 en retard, réponse moyenne 6,05 h (max 17,3 h), fin à **24,3 h** (limite de temps atteinte, gap ≈ 98 %). |
+| S5 — base de secours inondée | Indirect : M3 et M8 changent les bases et les trajets, donc les trajets de `trajet(i,k)`. |
+
+Sur la ville fictive S1 n'a aucun effet : il n'y a que 8 zones, donc 8 interventions quel que soit
+le facteur. Les autres scénarios n'agissent sur M4 que par les sorties amont.
+
+## Tests et page
+
+```bash
+python -m pytest -q tests/test_m4_model.py
+python -m streamlit run app/Home.py   # puis la page « Ordonnancement » (M4)
+```
+
+Les tests vérifient : le contrat de sortie et le statut ; la validité du planning (une équipe par
+intervention, début ≥ détection, retard cohérent avec l'échéance, pas de chevauchement) ;
+l'objectif égal au retard pondéré ; la compétence nautique des zones isolées ; les
+interventions écartées sans équipe nautique ou sans équipe du tout ; le décalage du début quand
+la détection est tardive ; le facteur S1 ; l'effet d'un nombre réduit de bases ; les erreurs
+claires sur données amont manquantes ; les entrées à plat ou rangées par module ; la lecture de
+`interventions.csv` (même instance que le calcul par défaut, fichier modifié pris en compte,
+repli si les zones sont inconnues, colonne manquante, zone inconnue, zones isolées simulées).
+
+La page suit la structure commune : 1) données (ville fictive ou gouvernorat), 2) paramètres
+(interventions, équipes, solveur), 3) Résoudre, 4) KPI et analyse de la relaxation,
+5) diagramme de Gantt (une ligne par équipe : trajet, intervention, échéance, retard),
+6) tableaux et export.
+
+## Points à valider avant les données finales
+
+- **Horizon.** M4 n'impose pas de fin avant 24 h (12 périodes de 2 h du contrat) : en S1 sur
+  Tunis la dernière intervention se termine à 24,3 h.
+- **Optimalité sur Tunis.** La limite de 10 s est atteinte à cause de la relaxation faible
+  (grand `M`). Augmenter `time_limit_s`, resserrer `M` ou réduire `nb_interventions` pour
+  prouver l'optimum.
+- **Paramètres synthétiques.** Durées, priorités (risque), échéances (`delai_max_h = 6 h`) et
+  vitesse nautique (15 km/h) sont des hypothèses de démonstration, pas des données officielles.
+- **Équipes.** Elles sont réparties à tour de rôle sur les bases, sans compétences réelles
+  autres que « nautique ».
+- **`interventions.csv`.** Il décrit uniquement la ville fictive ; il doit être régénéré si
+  `nodes.csv` ou les règles d'échéance changent, ou remplacé par des données de terrain.
 
 # Module M6 — Production d'énergie de crise (PL)
 
@@ -862,3 +1079,19 @@ la trace à la main du rapport, les routes coupées et ralenties, les zones isol
 une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
 de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
 entre M3 et M8, l'import de fichiers (CSV, Excel, JSON, erreurs expliquées), et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.
+=======
+```
+>>>>>>> Stashed changes
+
+
+
+
+
+
+
+
+
+
+
+
+

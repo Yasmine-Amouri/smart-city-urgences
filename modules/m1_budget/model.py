@@ -99,6 +99,7 @@ def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
         ["projet", "categorie", "zone", "fraction", "montant_dt"]
     ]
 
+    # additionner les allocations par catégorie
     budgets = {
         f"B_{categorie}": float(montant)
         for categorie, montant in allocation.groupby("categorie")[

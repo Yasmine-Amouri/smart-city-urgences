@@ -10,6 +10,7 @@ import pytest
 from core.contracts import check_outputs
 from core.pipeline import ORDRE, charger_donnees, charger_solveurs, resume, run_pipeline
 from modules.m5_tournees.mocks import charger_scenario_flotte_mock
+from modules.m7_recharge.model import solve as resoudre_m7
 
 
 MOCKS = Path(__file__).resolve().parents[1] / "data" / "mocks"
@@ -148,13 +149,13 @@ def test_m5_tourne_des_que_m8_fournit_les_distances(donnees_tunis):
     assert tournee["point"].iloc[0] == tournee["point"].iloc[-1]  # retour à la base
 
 
-def test_pipeline_flotte_transmet_les_lots_m3_et_les_kilometres_m8():
+def test_pipeline_flotte_transmet_les_lots_m3_et_recharge_les_camions():
     data, params = charger_scenario_flotte_mock(MOCKS)
     amont_m7 = {}
 
-    def observer_m7(_data, upstream, _params):
+    def observer_m7(data_m7, upstream, params_m7):
         amont_m7.update(upstream)
-        return {"status": "optimal", "outputs": {}}
+        return resoudre_m7(data_m7, upstream, params_m7)
 
     solveurs = {**charger_solveurs(), "m7": observer_m7}
     res = run_pipeline(data=data, params=params, solveurs=solveurs)
@@ -200,10 +201,44 @@ def test_pipeline_flotte_transmet_les_lots_m3_et_les_kilometres_m8():
     assert m5["objective"] == pytest.approx(conso["distance_km"].sum())
     pd.testing.assert_frame_equal(amont_m7["conso"], outputs["conso"])
     pd.testing.assert_frame_equal(amont_m7["m5"]["conso"], outputs["conso"])
+
+    m7 = res["m7"]
+    check_outputs("m7", m7["outputs"])
+    vehicules = m7["tables"]["vehicules"]
+    camions = vehicules.loc[vehicules["type"].eq("tournee_M5")]
+    besoins = camions.set_index(["vehicule", "base"])["besoin_kwh"].sort_index()
+    pd.testing.assert_series_equal(besoins, conso["kwh"].sort_index().rename("besoin_kwh"))
+    recharge = m7["outputs"]["plan_recharge"].groupby("vehicule")["kwh"].sum()
+    # Le plan est arrondi au millième de kWh pour chaque période.
+    assert recharge.loc[camions["vehicule"]].tolist() == pytest.approx(
+        camions["besoin_kwh"], abs=0.01,
+    )
+    assert camions["non_fourni_kwh"].eq(0).all()
+    assert len(vehicules) > len(camions)  # M7 ajoute sa flotte de secours par défaut.
+
     for nom_table in ("approvisionnement", "approvisionnement_exact"):
         assert nom_table not in amont_m7
         assert nom_table not in amont_m7["m3"]
         assert nom_table not in data
+
+
+def test_pipeline_transmet_la_flotte_de_secours_explicite_sans_modifier_les_donnees():
+    data, _ = charger_scenario_flotte_mock(MOCKS)
+    flotte_m5 = data["flotte"]
+    flotte_secours = pd.read_csv(MOCKS / "m7_flotte.csv").iloc[:1]
+    data["flotte_secours"] = flotte_secours
+    flotte_vue_par_m7 = []
+
+    def observer_m7(data_m7, _upstream, _params):
+        flotte_vue_par_m7.append(data_m7["flotte"])
+        return {"status": "optimal", "outputs": {}}
+
+    res = run_pipeline(data=data, solveurs={"m7": observer_m7})
+
+    assert res["m7"]["status"] == "optimal", res["m7"]["erreur"]
+    pd.testing.assert_frame_equal(flotte_vue_par_m7[0], flotte_secours)
+    assert data["flotte"] is flotte_m5
+    assert data["flotte_secours"] is flotte_secours
 
 
 @pytest.fixture
