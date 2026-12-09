@@ -17,7 +17,8 @@ if str(RACINE) not in sys.path:
 from core.loader import load_file  # noqa: E402
 from core.maps import create_map  # noqa: E402
 from core.pipeline import run_pipeline  # noqa: E402
-from core.ui import configurer_page, entete, importer_table  # noqa: E402
+from core.ui import (configurer_page, entete, excel_multi_onglets, importer_table,  # noqa: E402
+                     ligne_kpi, navigation)
 from modules.m5_tournees.entrees import noeud_depot, verifier_reseau_importe  # noqa: E402
 from modules.m5_tournees.mocks import (  # noqa: E402
     charger_scenario_flotte_mock,
@@ -81,13 +82,24 @@ def _importer_entrees(flotte):
 
 def _afficher_indicateurs(resultat):
     kpis = resultat["kpis"]
-    distance, charge, energie, statut = st.columns(4)
-    distance.metric("Distance totale", f"{kpis['distance_km']:.1f} km")
-    charge.metric("Charge livrée", f"{kpis['charge_t']:.1f} t")
-    energie.metric("Énergie estimée", f"{kpis['kwh']:.1f} kWh")
-    statut.metric("Statut", "Optimal" if resultat["status"] == "optimal" else "Temps limite")
+    temps = kpis.get("temps_calcul_s")
+    ligne_kpi([
+        ("Distance totale", f"{kpis['distance_km']:.1f} km"),
+        ("Charge livrée", f"{kpis['charge_t']:.1f} t"),
+        ("Énergie estimée", f"{kpis['kwh']:.1f} kWh"),
+        ("Statut", "Optimal" if resultat["status"] == "optimal" else "Temps limite"),
+        ("Temps de calcul", "—" if temps is None else f"{float(temps):.2f} s"),
+    ])
     if resultat["status"] == "time_limit":
         st.warning(f"Tournée réalisable, gap du solveur de {kpis['gap']:.1%}.")
+    tables = {nom: table for nom, table in (resultat.get("tables") or {}).items()
+              if isinstance(table, pd.DataFrame)}
+    if tables:
+        st.download_button(
+            "Exporter tous les résultats (Excel)", excel_multi_onglets(tables, kpis),
+            file_name="m5_tournees.xlsx", type="primary",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
 
 
 def _afficher_tournee(tournee, nodes, bases, distances, chemins, livraisons=None):
@@ -323,7 +335,10 @@ def _afficher_calcul_local(donnees, cle, demo):
 
 
 configurer_page("M5 — Tournées de ravitaillement")
-entete("M5", "Tournées de ravitaillement")
+entete("M5", "Tournées de ravitaillement",
+       "Ordre de passage des camions entre la base et les zones à livrer, sur les routes "
+       "laissées ouvertes par l’inondation.")
+navigation()
 mode = st.sidebar.radio("Mode de calcul M5", ["Un véhicule", "Flotte"])
 jeu = st.sidebar.radio("Jeu de données", [DEMONSTRATION, IMPORT])
 flotte = mode == "Flotte"

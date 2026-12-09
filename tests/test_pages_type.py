@@ -101,3 +101,14 @@ def test_m6_le_resultat_reste_affiche_et_signale_un_changement():
     app.sidebar.slider[1].set_value(100).run()
     assert _kpi(app)["Statut"] == "Optimal"            # gardé en session
     assert any("relancez" in w.value for w in app.warning)
+
+
+# ---- M5 ---------------------------------------------------------------------
+def test_m5_page_type_entete_kpi_et_export_excel():
+    app = _page("5_Tournees.py").run()
+    assert not app.exception and not app.error
+    assert app.title[0].value.startswith("M5 — ")
+    assert app.caption[0].value  # sous-titre commun
+    kpi = _kpi(app)
+    assert kpi["Statut"] == "Optimal" and kpi["Temps de calcul"].endswith(" s")
+    assert "Exporter tous les résultats (Excel)" in _boutons_export(app)
