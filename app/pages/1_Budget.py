@@ -7,6 +7,7 @@ change pas : la page ne fait que la mise en forme commune.
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -100,12 +101,14 @@ cle = (gouvernorat, budget_total, source, len(projets))
 if lancer:
     try:
         parametres_resolution = {**parametres, "B_total": budget_total}
+        debut = time.perf_counter()
         with st.spinner("Gurobi cherche la meilleure allocation..."):
             resultat = solve(
                 data={"projets": projets},
                 upstream={},
                 params=parametres_resolution,
             )
+        resultat.setdefault("temps_s", time.perf_counter() - debut)
         st.session_state["m1_result"] = resultat
         st.session_state["m1_gouvernorat"] = gouvernorat
         st.session_state["m1_seuil_risque_eleve"] = parametres_resolution[

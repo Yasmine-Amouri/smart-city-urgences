@@ -147,3 +147,11 @@ def test_m7_page_se_charge_sans_erreur():
     app = _page("7_Recharge.py").run()
     assert not app.exception and not app.error
     assert _kpi(app)["Statut"] == "Optimal"
+
+
+def test_m1_et_m2_affichent_le_temps_de_calcul():
+    app = _page("1_Budget.py").run()
+    app.sidebar.button[0].click().run()
+    assert _kpi(app)["Temps de calcul"].endswith(" s")
+    app = _page("2_Capteurs.py").run()
+    assert _kpi(app)["Temps de calcul"].endswith(" s")

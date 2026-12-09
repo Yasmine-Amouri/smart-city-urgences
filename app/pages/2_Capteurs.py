@@ -7,6 +7,7 @@ change pas : la page ne fait que la mise en forme commune.
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import streamlit as st
@@ -84,8 +85,11 @@ if p_max is not None:
 cle = (gouvernorat, len(data["nodes"]), json.dumps(params, sort_keys=True))
 if lancer or st.session_state.get("m2_cle") != cle:
     try:
+        debut = time.perf_counter()
         with st.spinner("Résolution du PLNE avec Gurobi…"):
-            st.session_state["m2_resultat"] = solve(data=data, upstream={}, params=params)
+            resultat = solve(data=data, upstream={}, params=params)
+        resultat.setdefault("temps_s", time.perf_counter() - debut)
+        st.session_state["m2_resultat"] = resultat
         st.session_state.pop("m2_erreur", None)
     except Exception as erreur:  # données ou licence : message lisible
         st.session_state["m2_erreur"] = str(erreur)
