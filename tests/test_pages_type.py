@@ -50,3 +50,32 @@ def test_m1_utilise_les_projets_importes():
     app = _page("1_Budget.py").run()
     app.file_uploader(key="m1_projets").set_value(("projets.csv", projets, "text/csv")).run()
     assert any("2 projets" in c.value for c in app.caption)
+
+
+# ---- M2 ---------------------------------------------------------------------
+def test_m2_page_type_kpi_carte_export():
+    app = _page("2_Capteurs.py").run()
+    assert not app.exception and not app.error
+    assert app.title[0].value.startswith("M2 — ")
+    kpi = _kpi(app)
+    assert kpi["Statut"] == "Optimal"
+    assert "Capteurs installés" in kpi
+    assert "Exporter tous les résultats (Excel)" in _boutons_export(app)
+
+
+def test_m2_mocks_et_bouton_resoudre():
+    app = _page("2_Capteurs.py").run()
+    app.sidebar.radio[0].set_value("Mocks de test").run()
+    app.sidebar.button[0].click().run()
+    assert not app.exception and not app.error
+    assert any(s.value == "Résultats — Mocks" for s in app.subheader)
+
+
+def test_m2_nodes_importes_remplacent_le_jeu_de_donnees():
+    nodes = (b"node,type,zone,site,lat,lon,population,risque\n"
+             b"N1,zone,Z1,,36.80,10.18,1000,8\nN2,zone,Z2,,36.82,10.20,500,3\n"
+             b"N3,site,,S1,36.81,10.19,,\n")
+    app = _page("2_Capteurs.py").run()
+    app.file_uploader(key="m2_nodes").set_value(("nodes.csv", nodes, "text/csv")).run()
+    assert not app.exception and not app.error
+    assert _kpi(app)["Zones couvertes"] == "2 / 2"
