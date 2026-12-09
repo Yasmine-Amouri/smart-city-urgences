@@ -157,11 +157,11 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**162 tests** (`python -m pytest -q`) :
+**163 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
-| `test_pipeline.py` | 17 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, règle S5 (site interdit dans M3 inondé pour M8), erreur si deux sorties ont le même nom, chaîne réelle sur Tunis |
+| `test_pipeline.py` | 18 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, règle S5 (site interdit dans M3 inondé pour M8), erreur si deux sorties ont le même nom, flottes séparées pour M5 (camions) et M7 (véhicules de secours), chaîne réelle sur Tunis |
 | `test_m1_model.py`, `test_mock_m1.py` | 3 | M1 |
 | `test_m2_model.py` | 1 | M2 |
 | `test_m3_model.py`, `test_mock_m3.py` | 37 | M3 (PLNE, Kruskal comparé à networkx, scénarios) |
