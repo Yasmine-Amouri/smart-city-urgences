@@ -200,10 +200,17 @@ def create_map(
 
     if tournees is not None:
         group = folium.FeatureGroup(name="Tournées M5", show=True)
+        # Les points M5 sont des nœuds routiers. Un code de zone ou de site peut leur ressembler.
+        positions_tournees = dict(positions)
+        if "node" in valid_nodes:
+            positions_tournees.update(
+                (str(row.node), (float(row.lat), float(row.lon)))
+                for row in valid_nodes.itertuples(index=False) if not pd.isna(row.node)
+            )
         ordered = tournees.sort_values(["vehicule", "base", "ordre"])
         for (vehicle, base), rows in ordered.groupby(["vehicule", "base"], sort=False):
-            points = [positions[str(point)] for point in rows["point"]
-                      if not pd.isna(point) and str(point) in positions]
+            points = [positions_tournees[str(point)] for point in rows["point"]
+                      if not pd.isna(point) and str(point) in positions_tournees]
             if len(points) > 1:
                 folium.PolyLine(points, color=base_colors.get(str(base), "#ff7f0e"),
                                 weight=3, tooltip=f"Tournée {vehicle} depuis {base}").add_to(group)

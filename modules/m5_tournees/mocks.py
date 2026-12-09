@@ -1,4 +1,4 @@
-"""Données et trajets pour la ville fictive de M5."""
+"""Jeu fictif de M5 et calcul des trajets à partir d'un réseau routier."""
 
 from pathlib import Path
 
@@ -24,13 +24,14 @@ def charger_scenario_flotte_mock(dossier: Path) -> tuple[dict, dict]:
     return data, params
 
 
-def construire_trajets_mock(
-    roads: pd.DataFrame,
+def construire_trajets(
+    roads: pd.DataFrame, noeuds: set[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[tuple[str, str], list[str]]]:
     """Renvoie les kilomètres et chemins des paires orientées accessibles.
 
     Les kilomètres suivent les chemins les plus rapides sur les routes ouvertes
-    du mock, en respectant le sens de circulation de chaque tronçon.
+    du réseau, en respectant le sens de chaque tronçon. La recherche peut
+    être limitée aux dépôts et points de livraison, avec les mêmes chemins.
     """
     graphe = nx.DiGraph()
     for route in roads.itertuples(index=False):
@@ -49,11 +50,14 @@ def construire_trajets_mock(
                     distance_km=route.distance_km,
                 )
 
+    origines = graphe if noeuds is None else sorted(noeuds.intersection(graphe))
     chemins = {
         (origine, destination): chemin
-        for origine, destinations in nx.all_pairs_dijkstra_path(graphe, weight="temps_min")
-        for destination, chemin in destinations.items()
-        if origine != destination
+        for origine in origines
+        for destination, chemin in nx.single_source_dijkstra_path(
+            graphe, origine, weight="temps_min",
+        ).items()
+        if origine != destination and (noeuds is None or destination in noeuds)
     }
     distances = pd.DataFrame(
         [
@@ -63,3 +67,6 @@ def construire_trajets_mock(
         columns=["origine", "destination", "distance_km"],
     )
     return distances, chemins
+
+
+construire_trajets_mock = construire_trajets

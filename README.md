@@ -24,11 +24,12 @@ utilisez `.\.venv\Scripts\python.exe` pour les commandes Python du bloc.
 
 ### Démonstration M5
 
-Sur l’accueil Streamlit, ouvrez **M5 — Calculer une tournée de ravitaillement**.
+Sur l’accueil Streamlit, ouvrez **M5 · Tournées de ravitaillement**.
+Dans **Jeu de données**, gardez **Données de démonstration**.
 
 - **Un véhicule** est le mode par défaut. Le cas fictif livre **29,0 t** depuis S02
   sur **58,5 km** et consomme **70,2 kWh**.
-- Dans la barre latérale, choisissez **Flotte de démonstration**, puis cliquez sur
+- Dans la barre latérale, choisissez **Flotte**, puis cliquez sur
   **Calculer les tournées de la flotte**. Lors de l’essai de référence sur la ville
   fictive, **5 camions** livrent **81,0 t** sur **92,8 km** et consomment
   **112,7 kWh** au total. Utilisez **Véhicule à afficher** pour voir son trajet,
@@ -39,11 +40,32 @@ Une autre répartition optimale des quantités par M3 peut modifier les tournée
 Le [rapport M5](report/m5_tournees.md#intégration) décrit le scénario et sa
 reproduction depuis Python.
 
+### Importer un jeu de données M5
+
+Dans **Jeu de données**, choisissez **Fichiers importés** et fournissez tous les
+fichiers du mode choisi dans les [formats indiqués ci-dessous](#format-des-fichiers).
+Les fichiers d’un même calcul doivent utiliser les mêmes identifiants de nœud,
+de zone et de site.
+
+| Mode | Fichiers à importer | Calcul |
+| --- | --- | --- |
+| **Un véhicule** | `nodes`, `roads`, `m3_bases` | Choisissez une base ouverte, les points à livrer, la capacité utile et la consommation du camion, puis cliquez sur **Calculer la tournée**. |
+| **Flotte** | `nodes`, `roads`, `m3_bases`, `m5_flotte`, `approvisionnement` | Cliquez sur **Calculer les tournées de la flotte**. M5 utilise les bases ouvertes et les lots importés, puis calcule les tournées et leur consommation. |
+
+Pour préparer `approvisionnement`, exportez la table `approvisionnement_exact`
+des résultats M3 afin de conserver les quantités sans arrondi. Depuis Python,
+si `resultats` contient le résultat de `run_pipeline`, utilisez
+`resultats["m3"]["tables"]["approvisionnement_exact"].to_csv("approvisionnement.csv", index=False)`.
+Dans les deux modes d’import, les chemins sont recalculés à partir de `roads`
+en excluant les tronçons inondés et en respectant le sens de circulation.
+Le graphique indique les distances par étape ou par camion. La page permet
+d’exporter les arrêts et, en mode flotte, le bilan par camion en CSV.
+
 Pour vérifier les deux modèles de tournées et leur intégration au pipeline,
 lancez les tests suivants depuis la racine du dépôt.
 
 ```bash
-python -m pytest -q tests/test_m5_model.py tests/test_m5_flotte.py tests/test_pipeline.py
+python -m pytest -q tests/test_m5_model.py tests/test_m5_flotte.py tests/test_page_m5.py tests/test_pipeline.py
 ```
 
 L’accueil propose aussi **Tout résoudre** : choisissez un gouvernorat et un scénario
@@ -89,6 +111,31 @@ licences Named-User et WLS ont des modalités de connexion différentes.
 | [`core/maps.py`](core/maps.py) | Fonction partagée `create_map()` pour afficher les zones, sites et résultats géographiques des modules dans une carte Folium. |
 | [`report/`](report/) | Formulations, hypothèses et résultats par module. |
 | [`core/ui.py`](core/ui.py) | Mise en page commune des pages Streamlit : en-tête, KPI, import de fichier, export, navigation. |
+
+## Format des fichiers
+
+Pour l’import M5, fournissez un fichier par table. Utilisez un CSV UTF-8 séparé
+par des virgules, avec un point pour les décimales, ou un classeur `.xlsx` dont
+la première feuille contient la table. Gardez les en-têtes de colonnes sur la
+première ligne. Les fichiers de référence sont dans [`data/base/`](data/base/)
+et [`data/mocks/`](data/mocks/). Pour `nodes` et `roads`, les colonnes en gras
+sont celles demandées par la page M5.
+
+| Table | Colonnes de référence | Unités et règles |
+| --- | --- | --- |
+| `nodes` | **`node`**, **`nom`**, **`type`**, **`zone`**, **`site`**, **`lat`**, **`lon`**, `population`, `risque`, **`demande_vivres_t`**, `capacite_base`, `cout_fixe_base`, `capacite_borne_kw`, `cout_fixe_borne`, `duree_intervention_h` | Un `node` distinct par lieu. `type=zone` identifie un point à livrer par `zone` et `type=site` un site par `site`. Coordonnées en degrés décimaux, demande en tonnes, capacité de stockage en kg, coûts en DT, puissance en kW et durée en heures. |
+| `roads` | **`origine`**, **`destination`**, **`distance_km`**, **`temps_min`**, **`inondee`**, **`bidirectionnel`**, `cout_radio_dt` | Les deux extrémités doivent figurer dans `nodes`. Longueur en km, temps en minutes, valeurs positives ou nulles, et coût radio de référence en DT. `inondee` et `bidirectionnel` valent `0` ou `1`. Pour un sens unique, le tronçon va de `origine` à `destination`. |
+| `m3_bases` | `base` | Une ligne par base ouverte. `base` est un identifiant `site` de `nodes`. |
+| `m5_flotte` | `vehicule`, `base`, `capacite_t`, `kwh_par_km` | Un identifiant distinct et une base ouverte par camion. Charge utile en tonnes et consommation en kWh/km, toutes deux positives ou nulles. |
+| `approvisionnement` | `zone`, `base`, `tonnes` | Une quantité en tonnes positive ou nulle par paire zone–base. Deux bases peuvent livrer la même zone avec chacune leur propre lot. |
+| `projets` (M1) | `projet`, `categorie`, `zone`, `cout_dt`, `reduction_risque` | Un identifiant distinct par projet, une zone du jeu `nodes`, un coût en DT et un score de réduction du risque. Les catégories sont `capteurs`, `bases`, `energie`, `recharge` et `protection`. Voir les [fichiers de M1](#fichiers-m1). |
+
+Dans la chaîne, M8 fournit à M5 la distance en km du chemin le plus rapide
+pour chaque paire orientée accessible. Une paire absente indique qu’aucun
+trajet n’est disponible. M5 transmet `tournees(vehicule, base, ordre, point)` à
+la carte et `conso(vehicule, base, distance_km, kwh)` à M7. Le chargeur et le
+contrat partagé décrivent les formats et unités utilisés dans le code.
+[Chargeur](core/loader.py) · [Contrat d’échange](core/contracts.py)
 
 # M1 — Allocation du budget de préparation
 
