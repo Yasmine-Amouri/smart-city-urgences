@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 NODES = ROOT / "data" / "base" / "nodes.csv"
 OUTPUT = ROOT / "data" / "synthetic" / "m1_projets.csv"
 
-# category, base cost DT, extra cost per 1,000 residents, cost per risk point,
-# relative impact coefficient (synthetic risk-reduction points)
+# catégorie, coût de base, supplément par 1 000 habitants, supplément par point de risque au-dessus de 6	
+# coefficient d’impact (concerne le calcul de la réduction du risque)
+
 PROJECT_TYPES = [
     ("capteurs", 4_000, 8, 150, 35),
     ("bases", 6_500, 15, 250, 25),
@@ -47,7 +48,7 @@ def main() -> None:
             cost = round_to_100(
                 base_cost + population / 1_000 * cost_per_1k + max(0, risk - 6) * risk_cost
             )
-            reduction = round(priority * impact_factor, 1)
+            reduction = round(priority * impact_factor, 1) # un chiffre après la virgule
             rows.append({
                 "projet": f"P{len(rows) + 1:06d}",
                 "categorie": category,
