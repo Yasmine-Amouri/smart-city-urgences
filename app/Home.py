@@ -6,7 +6,6 @@ résultats sont gardés dans st.session_state["pipeline"] pour que le tableau de
 bord et la page de comparaison des scénarios puissent les relire.
 """
 
-import json
 import sys
 import time
 from pathlib import Path
@@ -19,9 +18,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.loader import LISTE_GOUVERNORATS  # noqa: E402
+from core.scenarios import charger_scenario, lister_scenarios, params_du_scenario  # noqa: E402
 from core.ui import PAGES, configurer_page, ligne_kpi, page_existe  # noqa: E402
 
-SCENARIOS = ROOT / "data" / "scenarios"
 NOMS_SCENARIOS = {
     "S0": "Référence — crue moyenne",
     "S1": "Crue centennale",
@@ -49,43 +48,45 @@ st.code("M1 Budget → M8 Réseau inondé → M2 Capteurs → M3 Bases → M4 Or
 
 
 # ---- Tout résoudre ----------------------------------------------------------
-def _params_scenario(fichier: Path) -> dict:
-    """Paramètres d'un scénario rangés par module ({"m3": {...}, ...}).
+def _params_scenario(nom: str) -> dict:
+    """Paramètres du scénario, prêts pour run_pipeline(params=...).
 
-    Accepte aussi {"params": {"m3": {...}}}. Un fichier vide ({}) = paramètres
-    par défaut. Le moteur de scénarios (core/scenarios.py) pourra remplacer
-    cette lecture quand il sera prêt.
+    Passe par le moteur de scénarios (core/scenarios.py) pour appliquer à la fois
+    "params" (valeurs remplacées) et "facteurs" (défaut x facteur, ex. S3 :
+    B_total x 0,8). Lire seulement "params" laissait S3 sans effet.
     """
-    contenu = json.loads(fichier.read_text(encoding="utf-8") or "{}")
-    contenu = contenu.get("params", contenu) if isinstance(contenu, dict) else {}
-    return {m: v for m, v in contenu.items() if m in MODULES and isinstance(v, dict)}
+    return params_du_scenario(charger_scenario(nom))
 
 
 st.header("Tout résoudre")
-fichiers = sorted(SCENARIOS.glob("S*.json"))
+noms_scenarios = lister_scenarios()
 c1, c2, c3 = st.columns([2, 2, 1])
 gouv = c1.selectbox("Gouvernorat", LISTE_GOUVERNORATS, index=LISTE_GOUVERNORATS.index("Tunis"))
-choix = c2.selectbox("Scénario", fichiers,
-                     format_func=lambda f: f"{f.stem} — {NOMS_SCENARIOS.get(f.stem, f.stem)}")
+choix = c2.selectbox("Scénario", noms_scenarios,
+                     format_func=lambda s: f"{s} — {NOMS_SCENARIOS.get(s, s)}")
 c3.write("")
 lancer = c3.button("Tout résoudre", type="primary", width="stretch")
+try:
+    st.caption(charger_scenario(choix)["description"])
+except (OSError, ValueError):
+    pass  # l'erreur est affichée au lancement
 
 if lancer and choix is not None:
     from core.pipeline import resume, run_pipeline
     try:
         params = _params_scenario(choix)
     except (OSError, ValueError) as erreur:
-        st.error(f"Scénario {choix.name} illisible : {erreur}")
+        st.error(f"Scénario {choix} illisible : {erreur}")
         st.stop()
     debut = time.perf_counter()
-    with st.spinner(f"Chaîne complète sur {gouv}, scénario {choix.stem}…"):
+    with st.spinner(f"Chaîne complète sur {gouv}, scénario {choix}…"):
         try:
             resultats = run_pipeline(gouvernorat=gouv, params=params)
         except Exception as erreur:  # données ou licence : on l'explique sans planter
             st.error(f"La chaîne s'est arrêtée : {erreur}")
             st.stop()
     st.session_state["pipeline"] = {
-        "gouvernorat": gouv, "scenario": choix.stem, "params": params,
+        "gouvernorat": gouv, "scenario": choix, "params": params,
         "resultats": resultats, "resume": resume(resultats),
         "duree_s": round(time.perf_counter() - debut, 2),
     }

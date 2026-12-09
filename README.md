@@ -682,11 +682,40 @@ qu'interdire un site ne baisse jamais le coût.
 | `kpis_solveur(resultat)` | statut, objectif, temps de calcul, gap |
 | `ligne_kpi(items)` | une rangée de KPI |
 | `tableaux_et_export(tables, kpis, nom)` | onglets de résultats, export CSV par table et Excel multi-onglets |
+| `calques_en_dernier(carte)` | remet le contrôle des calques à la fin d'une carte Folium quand une page ajoute un calque après `create_map` (sinon la carte `st_folium` reste vide) |
+
+Les pages M1, M2, M5, M6 et M7 suivent la même « page type » : en-tête et navigation
+communs, section **1. Données** (import avec `importer_table` quand le modèle accepte des
+tables ; M6 lit lui-même `data/mocks/m6_*.csv`, la section les affiche donc seulement),
+**2. Paramètres** et bouton **3. Résoudre** dans la barre latérale, KPI du solveur en haut,
+graphiques ou carte, puis tableaux avec export Excel/CSV. Le résultat reste en session ;
+si un paramètre change après la résolution, la page le signale. Ces règles sont testées
+dans `tests/test_pages_type.py`.
 
 L'accueil (`app/Home.py`) permet de choisir un gouvernorat et un scénario, puis de lancer
-**Tout résoudre** (`core/pipeline.py`). Le fichier de scénario est lu sous la forme
-`{"m3": {...}, "m7": {...}}` (ou `{"params": {...}}`). Le résultat est gardé dans
+**Tout résoudre** (`core/pipeline.py`). Le scénario est lu par le moteur de scénarios
+(`core.scenarios.charger_scenario` puis `params_du_scenario`) : les valeurs de `params`
+**et** les `facteurs` sont appliqués. S3 (`facteurs: {"m1": {"B_total": 0.8}}`) lance donc
+bien la chaîne avec 800 000 DT au lieu de 1 000 000 DT (objectif M1 sur Tunis :
+282 981 → 261 062, bases M3 : 3 → 1, bornes M7 : 3 → 1). Le résultat est gardé dans
 `st.session_state["pipeline"]` pour le tableau de bord et la comparaison des scénarios.
+Tests : `tests/test_home.py`.
+
+### Captures d'écran pour le rapport
+
+Les images `report/images/ihm_*.png` (une par page, plus `ihm_home_s3.png` pour S3) sont
+produites par `scripts/capturer_ecrans.py` : le script lance Streamlit, ouvre chaque page
+dans Firefox sans fenêtre (Selenium), clique sur **Résoudre** / **Tout résoudre** et
+enregistre l'image.
+
+```bash
+python -m pip install selenium                      # seulement pour ce script
+python scripts/capturer_ecrans.py                   # toutes les pages
+python scripts/capturer_ecrans.py Home_S3 Recharge  # quelques pages
+# Firefox installé en snap (Ubuntu) :
+FIREFOX_BIN=/snap/firefox/current/usr/lib/firefox/firefox GECKODRIVER=/snap/bin/geckodriver \
+TMPDIR=~/snap/firefox/common/tmp python scripts/capturer_ecrans.py
+```
 
 
 
