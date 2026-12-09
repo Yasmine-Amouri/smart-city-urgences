@@ -157,7 +157,7 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**163 tests** (`python -m pytest -q`) :
+**169 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
@@ -166,7 +166,7 @@ smart-city-urgences/
 | `test_m2_model.py` | 1 | M2 |
 | `test_m3_model.py`, `test_mock_m3.py` | 37 | M3 (PLNE, Kruskal comparé à networkx, scénarios) |
 | `test_m4_model.py` | 11 | M4 |
-| `test_m5_model.py`, `test_m5_flotte.py` | 13 | M5 (un camion, flotte de plusieurs véhicules) |
+| `test_m5_model.py`, `test_m5_flotte.py`, `test_page_m5.py` | 19 | M5 (un camion, flotte de plusieurs véhicules, page Streamlit et import) |
 | `test_m6_model.py` | 5 | M6 |
 | `test_m7_model.py` | 13 | M7 (contrat, charge fixe, budget, puissance, fenêtres, relaxation) |
 | `test_m8_model.py`, `test_m8_plne.py`, `test_m8_import.py`, `test_page_m8.py` | 51 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, abris, scénarios S1 et S5, import CSV / Excel / JSON, page Streamlit et lien avec l'accueil) |
