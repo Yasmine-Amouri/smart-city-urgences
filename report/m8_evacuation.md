@@ -28,6 +28,14 @@ Le format exact des sorties est fixé dans `core/contracts.py` (identifiants de 
 - Le **graphe inversé** `Gᵀ` a les mêmes sommets et chaque arc retourné : `(u, v) ∈ A ⇔ (v, u) ∈ Aᵀ`. Les sommets atteignables depuis `s` dans `Gᵀ` sont exactement ceux qui **peuvent rejoindre** `s` dans `G`.
 - `δ⁺(v)` désigne les arcs qui **sortent** de `v`, `δ⁻(v)` ceux qui **entrent** dans `v`.
 
+Les notions suivantes servent aussi à M3 (réseau radio) et à M5 (tournées) :
+
+- Un **graphe non orienté** `G = (V, E)` a des **arêtes** `{u, v}` sans sens : on peut les parcourir dans les deux sens.
+- Un **cycle** est un chemin qui revient à son point de départ sans repasser deux fois par la même arête. Une tournée de M5 est un cycle qui part d'une base et y revient.
+- Un graphe non orienté est **connexe** s'il existe un chemin entre toute paire de sommets. Un graphe orienté est **fortement connexe** si chaque sommet peut atteindre tous les autres. Une zone **non isolée** (§5) est exactement une zone de la même **composante fortement connexe** que le centre : on peut y aller et en revenir.
+- Un **arbre** est un graphe connexe sans cycle ; avec `n` sommets, il a exactement `n − 1` arêtes.
+- Un **arbre couvrant** d'un graphe connexe est un arbre qui contient **tous** ses sommets et une partie de ses arêtes. Si les arêtes ont un coût, l'**arbre couvrant minimal** est celui dont la somme des coûts est la plus petite : c'est le réseau radio de M3, calculé par l'algorithme de **Kruskal** (trier les arêtes par coût croissant, garder une arête si elle ne crée pas de cycle).
+
 ## 3. Modélisation de la ville inondée
 
 **Sommets `V`.** Les zones et les sites candidats (hôpitaux, casernes, centres de santé…) du réseau complet : **2 538 sommets**. Dans les données, chaque lieu sert aussi de carrefour.
@@ -209,6 +217,16 @@ En S1, les 12 zones sans abri accessible sont **exactement les 12 zones isolées
 | **M3** : zones sans route (accès nautique) | 0 | 12 | 35 |
 | **M3** : vivres à livrer par la route | 573 t | 480,6 t | 234,2 t |
 | **M5** : longueur de la tournée | 64,9 km | 50,8 km | 27,0 km |
+
+![Tunis, S0 : crue moyenne](images/m8_carte_tunis_S0.png)
+
+*Figure — Tunis, S0 (crue moyenne). Les routes inondées (bleu) sont ralenties × 1,5 mais restent ouvertes : les 40 zones (vert) rejoignent un abri (trajets jaunes), en 14,7 min en moyenne. Étoile : centre de commandement ; carrés blancs : sites.*
+
+![Tunis, S1 : crue centennale](images/m8_carte_tunis_S1.png)
+
+*Figure — Tunis, S1 (crue centennale). Les 484 routes coupées (orange pointillé) sont les routes inondées entre deux zones de risque 10. Les 12 zones isolées (rouge) forment un bloc au nord-ouest, plus une zone sur la côte nord-est : aucune route ouverte ne les relie au centre ni à un abri. Les autres évacuent en 19,3 min en moyenne (+31 %).*
+
+Ces deux cartes sont celles de la page 8 (`modules/m8_evacuation/carte.py`), vue « Évacuation de chaque zone vers son abri », avec une légende ajoutée pour le rapport.
 
 ### 8.2 Pourquoi S1 a été redéfini
 
