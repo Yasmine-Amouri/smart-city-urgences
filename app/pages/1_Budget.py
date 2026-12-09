@@ -91,6 +91,9 @@ if st.button("Lancer le modèle M1", type="primary"):
 
         st.session_state["m1_result"] = resultat
         st.session_state["m1_gouvernorat"] = gouvernorat
+        st.session_state["m1_seuil_risque_eleve"] = parametres_resolution[
+            "seuil_risque_eleve"
+        ]
 
         st.success("Une solution optimale a été trouvée.")
 
