@@ -450,6 +450,7 @@ res = solve({"nodes": nodes, "roads": roads}, upstream, {"T_max_min": 30})
 ```bash
 python -m pytest tests/test_m3_model.py tests/test_mock_m3.py -v
 streamlit run app/Home.py   # puis la page « Bases » : ville fictive ou gouvernorat réel
+<<<<<<< Updated upstream
 ```
 
 # Module M7 — Bornes de recharge des véhicules d'urgence (PLM, charge fixe)
@@ -862,3 +863,6 @@ la trace à la main du rapport, les routes coupées et ralenties, les zones isol
 une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
 de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
 entre M3 et M8, l'import de fichiers (CSV, Excel, JSON, erreurs expliquées), et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.
+=======
+```
+>>>>>>> Stashed changes
