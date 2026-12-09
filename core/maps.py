@@ -9,6 +9,7 @@ same run.
 
 from __future__ import annotations
 
+from html import escape
 from typing import Optional
 
 import folium
@@ -17,6 +18,11 @@ import pandas as pd
 
 _ZONE_COLORS = {1: "#2e8b57", 0: "#d94841"}
 _BASE_COLORS = ["blue", "darkblue", "purple", "orange", "darkgreen", "cadetblue", "darkpurple"]
+
+
+def _texte_infobulle(texte: str) -> str:
+    """Préserve le texte dans le fragment HTML et la chaîne JavaScript de Folium."""
+    return escape(texte).replace("\\", "&#92;").replace("`", "&#96;").replace("${", "&#36;{")
 
 
 def _require_columns(frame: Optional[pd.DataFrame], name: str, columns: set[str]) -> None:
@@ -124,7 +130,7 @@ def create_map(
                 detail += f" | risque {risk}"
             folium.CircleMarker(
                 [lat, lon], radius=6, color=color, fill=True, fill_color=color,
-                fill_opacity=0.85, tooltip=detail,
+                fill_opacity=0.85, tooltip=_texte_infobulle(detail),
             ).add_to(zones_group)
         elif kind == "site":
             site_id = str(getattr(row, "site", ""))
@@ -156,7 +162,7 @@ def create_map(
             if cost is not None and not pd.isna(cost):
                 detail += f" | {float(cost):,.0f} DT"
             folium.Marker(
-                [lat, lon], tooltip=detail,
+                [lat, lon], tooltip=_texte_infobulle(detail),
                 icon=folium.Icon(color=color, icon=icon, prefix="fa"),
             ).add_to(sites_group)
     zones_group.add_to(result)
@@ -212,8 +218,9 @@ def create_map(
             points = [positions_tournees[str(point)] for point in rows["point"]
                       if not pd.isna(point) and str(point) in positions_tournees]
             if len(points) > 1:
+                libelle = _texte_infobulle(f"Tournée {vehicle} depuis {base}")
                 folium.PolyLine(points, color=base_colors.get(str(base), "#ff7f0e"),
-                                weight=3, tooltip=f"Tournée {vehicle} depuis {base}").add_to(group)
+                                weight=3, tooltip=libelle).add_to(group)
         group.add_to(result)
 
     if chemins is not None:

@@ -117,3 +117,16 @@ def test_carte_utilise_les_noeuds_meme_si_un_code_zone_coincide():
     rendu = create_map(nodes, tournees=tournee).get_root().render()
 
     assert "[[36.8, 10.1], [36.8, 10.3], [36.8, 10.1]]" in rendu
+
+
+def test_carte_affiche_les_libelles_importes_comme_du_texte():
+    nodes = pd.read_csv(BytesIO(NODES)).drop(columns="population")
+    nodes.loc[nodes["node"].eq("N01"), "nom"] = r"<em>Marché</em> `Nord` ${zone} \ annexe"
+    nodes.loc[nodes["node"].eq("N10"), "nom"] = "Dépôt <Est>"
+    tournee = pd.DataFrame({"vehicule": "V<1>", "base": "S10", "ordre": [1, 2, 3],
+                            "point": ["N10", "N01", "N10"]})
+    rendu = create_map(nodes, tournees=tournee).get_root().render()
+
+    assert "&lt;em&gt;Marché&lt;/em&gt; &#96;Nord&#96; &#36;{zone} &#92; annexe" in rendu
+    assert "Dépôt &lt;Est&gt;" in rendu
+    assert "Tournée V&lt;1&gt; depuis S10" in rendu
