@@ -79,3 +79,25 @@ def test_m2_nodes_importes_remplacent_le_jeu_de_donnees():
     app.file_uploader(key="m2_nodes").set_value(("nodes.csv", nodes, "text/csv")).run()
     assert not app.exception and not app.error
     assert _kpi(app)["Zones couvertes"] == "2 / 2"
+
+
+# ---- M6 ---------------------------------------------------------------------
+def test_m6_page_type_resoudre_puis_export():
+    app = _page("6_Energie.py").run()
+    assert not app.exception
+    assert app.title[0].value.startswith("M6 — ")
+    assert any("3. Résoudre" in i.value for i in app.info)
+    app.sidebar.button[0].click().run()
+    assert not app.exception and not app.error
+    kpi = _kpi(app)
+    assert kpi["Statut"] == "Optimal" and kpi["Objectif"].endswith("DT")
+    assert "Délestage critique" in kpi
+    assert "Exporter tous les résultats (Excel)" in _boutons_export(app)
+
+
+def test_m6_le_resultat_reste_affiche_et_signale_un_changement():
+    app = _page("6_Energie.py").run()
+    app.sidebar.button[0].click().run()
+    app.sidebar.slider[1].set_value(100).run()
+    assert _kpi(app)["Statut"] == "Optimal"            # gardé en session
+    assert any("relancez" in w.value for w in app.warning)
