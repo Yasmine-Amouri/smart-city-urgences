@@ -123,7 +123,7 @@ Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le g
 - **Cartes** Folium (`core/maps.py`, partagé ; M8 a sa propre carte pour dessiner les itinéraires complets) et **graphiques** Plotly.
 - **Thème commun** (`.streamlit/config.toml`) : thème sombre, une palette partagée par toutes les pages et tous les graphiques, police Overpass.
 - **Export** Excel (et CSV) des résultats de chaque page.
-- **Une seule exécution partagée** : « Tout résoudre » range le résultat de la chaîne dans `st.session_state["pipeline"]` (gouvernorat, scénario, paramètres, résultats). Le tableau de bord le relit, et la page 8 démarre sur le même gouvernorat et les mêmes paramètres M8 ; elle signale si l'utilisateur s'en écarte, pour que les chiffres d'une page à l'autre restent cohérents.
+- **Une seule exécution partagée** : « Tout résoudre » range le résultat de la chaîne dans `st.session_state["pipeline"]` (gouvernorat, scénario, paramètres, résultats). La page 8 démarre sur le même gouvernorat et les mêmes paramètres M8 ; elle signale si l'utilisateur s'en écarte, pour que les chiffres d'une page à l'autre restent cohérents.
 
 *(Captures d'écran : section d'Alaa.)*
 
@@ -157,11 +157,11 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**162 tests** (`python -m pytest -q`) :
+**163 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
-| `test_pipeline.py` | 17 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, règle S5 (site interdit dans M3 inondé pour M8), erreur si deux sorties ont le même nom, chaîne réelle sur Tunis |
+| `test_pipeline.py` | 18 | ordre d'exécution, `upstream` sous ses deux formes, un module qui plante ne bloque pas les autres, fusion des paramètres d'un scénario, règle S5 (site interdit dans M3 inondé pour M8), erreur si deux sorties ont le même nom, flottes séparées pour M5 (camions) et M7 (véhicules de secours), chaîne réelle sur Tunis |
 | `test_m1_model.py`, `test_mock_m1.py` | 3 | M1 |
 | `test_m2_model.py` | 1 | M2 |
 | `test_m3_model.py`, `test_mock_m3.py` | 37 | M3 (PLNE, Kruskal comparé à networkx, scénarios) |
