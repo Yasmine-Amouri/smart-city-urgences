@@ -169,6 +169,21 @@ def kpis_solveur(resultat: dict, objectif_unite: str = "") -> None:
     ])
 
 
+def calques_en_dernier(carte) -> None:
+    """Remet le contrôle des calques (LayerControl) à la fin de la carte Folium.
+
+    core.maps.create_map l'ajoute déjà ; un FeatureGroup ajouté ensuite par une page
+    serait cité par son script avant d'être créé : erreur JavaScript, et
+    st_folium affiche une carte de hauteur nulle.
+    """
+    import folium
+
+    for nom, enfant in list(carte._children.items()):
+        if isinstance(enfant, folium.LayerControl):
+            del carte._children[nom]
+            carte.add_child(enfant, name=nom)
+
+
 def excel_multi_onglets(tables: dict, kpis: Optional[dict] = None) -> bytes:
     """Classeur Excel : un onglet par table (+ un onglet kpis)."""
     tampon = io.BytesIO()

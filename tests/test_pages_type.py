@@ -112,3 +112,38 @@ def test_m5_page_type_entete_kpi_et_export_excel():
     kpi = _kpi(app)
     assert kpi["Statut"] == "Optimal" and kpi["Temps de calcul"].endswith(" s")
     assert "Exporter tous les résultats (Excel)" in _boutons_export(app)
+
+
+# ---- Cartes -----------------------------------------------------------------
+def test_aucune_carte_st_folium_avec_une_largeur_texte():
+    """streamlit-folium attend une largeur entière : width="stretch" donne une carte vide
+    (vue sur la capture de M7). Pleine largeur = use_container_width=True."""
+    import re
+    for page in PAGES.glob("*.py"):
+        source = page.read_text(encoding="utf-8")
+        for appel in re.findall(r"st_folium\((.*?)\)\n", source, flags=re.S):
+            assert 'width="' not in appel, page.name
+
+
+def test_calques_en_dernier_place_le_controle_apres_un_calque_ajoute():
+    import folium
+    import pandas as pd
+
+    from core.maps import create_map
+    from core.ui import calques_en_dernier
+
+    nodes = pd.DataFrame([{"node": "N1", "nom": "A", "type": "site", "zone": None, "site": "S1",
+                           "lat": 36.8, "lon": 10.1}])
+    carte = create_map(nodes)
+    folium.FeatureGroup(name="ajout").add_to(carte)
+    assert not isinstance(list(carte._children.values())[-1], folium.LayerControl)
+    calques_en_dernier(carte)
+    assert isinstance(list(carte._children.values())[-1], folium.LayerControl)
+    html = carte.get_root().render()
+    assert html.index("feature_group") < html.rindex("L.control.layers")
+
+
+def test_m7_page_se_charge_sans_erreur():
+    app = _page("7_Recharge.py").run()
+    assert not app.exception and not app.error
+    assert _kpi(app)["Statut"] == "Optimal"

@@ -27,8 +27,8 @@ if str(RACINE) not in sys.path:
 
 from core.loader import LISTE_GOUVERNORATS  # noqa: E402
 from core.maps import create_map  # noqa: E402
-from core.ui import (configurer_page, entete, importer_table, kpis_solveur,  # noqa: E402
-                     ligne_kpi, navigation, tableaux_et_export)
+from core.ui import (calques_en_dernier, configurer_page, entete, importer_table,  # noqa: E402
+                     kpis_solveur, ligne_kpi, navigation, tableaux_et_export)
 from modules.m7_recharge.model import PARAMS_DEFAUT, solve  # noqa: E402
 
 MOCKS = RACINE / "data" / "mocks"
@@ -240,7 +240,8 @@ for site, ligne in stations[stations["ouverte"] == 1].iterrows():
                         tooltip=f"{site} — {ligne['nom']} | {int(ligne['nb_bornes'])} borne(s) | "
                                 f"{ligne['energie_kwh']:.0f} kWh").add_to(groupe)
 groupe.add_to(carte)
-st_folium(carte, height=480, width="stretch", returned_objects=[], key="m7_carte")
+calques_en_dernier(carte)  # sinon la carte reste vide (calque ajouté après create_map)
+st_folium(carte, height=480, use_container_width=True, returned_objects=[], key="m7_carte")
 st.caption("Éclair vert : station ouverte (cercle proportionnel au nombre de bornes) · "
            "maison : base de M3 · tirets verts : trajet des véhicules vers leur station.")
 
