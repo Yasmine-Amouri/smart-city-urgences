@@ -109,7 +109,7 @@ licences Named-User et WLS ont des modalités de connexion différentes.
 | [`data/synthetic/`](data/synthetic/) | Portefeuille M1 synthétique couvrant les zones réelles de `data/base/nodes.csv` ; coûts, scores d’impact et budgets sont des hypothèses de démonstration. |
 | [`core/contracts.py`](core/contracts.py) | Colonnes et unités des tables échangées entre modules. |
 | [`core/maps.py`](core/maps.py) | Fonction partagée `create_map()` pour afficher les zones, sites et résultats géographiques des modules dans une carte Folium. |
-| [`report/`](report/) | Formulations, hypothèses et résultats par module. |
+| [`report/`](report/) | Formulations, hypothèses et résultats par module; voir aussi le [rapport de synthèse](report/rapport_final.md). |
 | [`core/ui.py`](core/ui.py) | Mise en page commune des pages Streamlit : en-tête, KPI, import de fichier, export, navigation. |
 
 ## Format des fichiers
@@ -293,11 +293,6 @@ directement les bornes `0 <= x_j <= 1`, les contraintes de budget et les
 inégalités. Il n'est donc pas nécessaire de réécrire manuellement toutes les contraintes
 en forme standard du simplexe dans le code.
 
-Le plan prévoit aussi, pour le rapport, une petite instance à deux variables à résoudre
-graphiquement, avec un tableau du simplexe à la main, puis avec Gurobi et le solveur
-d'Excel. Cette démonstration pédagogique est distincte du solveur complet décrit ici et
-reste à réaliser.
-
 ## Interface d'appel et sorties
 
 La fonction du module est appelée sous la forme :
@@ -319,10 +314,10 @@ La fonction renvoie un dictionnaire avec les champs prévus pour le résultat co
 - `kpis` : réduction de risque, budget utilisé et budget restant ;
 - `outputs` : sorties contractuelles M1 destinées aux modules aval.
 
-Le dépôt ne définit pas encore de classe Python `ModuleResult`. Le retour de M1 est
-actuellement un dictionnaire qui suit la forme attendue. **Lors de l'intégration, il
-faudra vérifier avec le responsable du contrat d'interface si une classe commune est
-ajoutée et adapter le retour de M1 si nécessaire.**
+`ModuleResult` est défini dans `core/contracts.py` comme un `TypedDict` décrivant le
+dictionnaire renvoyé par les modules (`status`, `objective`, `tables`, `kpis`, `outputs`).
+M1 l'utilise comme type de retour et vérifie ses sorties avec `check_outputs("m1", outputs)`.
+Le pipeline appelle M1 en premier et transmet ses budgets à M2, M3, M6 et M7.
 
 Dans `outputs`, `budgets` ne contient que `B_capteurs`, `B_bases`, `B_energie` et
 `B_recharge`, conformément à `core/contracts.py`. `allocation` contient les montants
@@ -363,16 +358,15 @@ solveur au clic, puis affiche les KPI, les budgets transmis et l'allocation. Ell
 Le scénario central du projet est une inondation majeure. M1 contribue à la préparation
 de la ville face à cette inondation.
 
-- **S0 — Référence :** les données mock actuelles peuvent servir de cas de base quand
-  `solve()` est appelé sans modification des paramètres. `data/scenarios/S0.json` est
-  actuellement vide (`{}`). Le modèle M1 ne charge pas lui-même ce fichier : il n'y a pas
-  encore de moteur qui applique les scénarios.
+- **S0 — Référence :** `data/scenarios/S0.json` décrit le scénario de référence avec les
+  paramètres de base. `core/scenarios.py` peut lancer la chaîne complète pour ce scénario.
 - **S3 — Budget réduit de 20 % :** le PDF décrit le budget réduit par division par 1,25,
 soit `B_total / 1.25 = 0.8 * B_total`. Pour le mock de 1 000 000 DT, cela donne
-  800 000 DT. La page permet maintenant de sélectionner ce montant et le test confirme
-  que le modèle reste faisable avec les bornes actuelles. Cependant, `S3.json` est encore
-  vide et le moteur de scénarios ne transmet pas encore automatiquement cette valeur :
-  le scénario S3 complet reste à raccorder.
+  800 000 DT. Le fichier `data/scenarios/S3.json` applique le facteur `0.8` au budget
+  par défaut de M1; le pipeline transmet ensuite les budgets calculés aux modules aval.
+  `core/scenarios.lancer_tous()` exécute les six scénarios, et `comparer()` construit leurs
+  tableaux d'indicateurs. La page `app/pages/9_Scenarios.py` reste à implémenter pour
+  afficher cette comparaison dans Streamlit.
 
 ## Points à valider avant les données finales
 
@@ -386,9 +380,8 @@ soit `B_total / 1.25 = 0.8 * B_total`. Pour le mock de 1 000 000 DT, cela donne
    plancher.
 4. Valider les bornes minimales et maximales des catégories, notamment pour rendre
    l'analyse S3 faisable.
-5. Confirmer la structure définitive de `ModuleResult` et raccorder M1 au pipeline.
-6. Ajouter la démonstration à deux variables destinée au rapport : graphique, tableau
-   du simplexe à la main, puis comparaison avec Gurobi et Excel.
+5. Terminer l'interface de comparaison dans `app/pages/9_Scenarios.py` et relancer les
+   scénarios pour consolider leurs résultats dans le rapport.
 # Module M2 — Placement Optimal des Capteurs d'Inondation (PLNE)
 
 **Méthode RO :** Programmation Linéaire en Nombres Entiers (PLNE — Problème de couverture maximale / *Maximal Covering Location Problem*)  
