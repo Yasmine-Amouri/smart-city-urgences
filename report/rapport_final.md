@@ -3,7 +3,7 @@
 **Rapport final de projet de recherche opérationnelle**
 
 **Année universitaire : 2026–2027**
-**Groupe :** [à compléter]
+**Groupe :** 7
 **Date :** décembre 2026
 
 ## Présentation des membres du groupe
@@ -13,13 +13,13 @@ Compléter les noms de famille manquants et insérer une photo d’identité pou
 | Membre | Module / responsabilité | Photo d’identité |
 |---|---|---|
 | Yasmine Amouri | M1 — Budget |  |
-| Tasnime [nom à compléter] | M4 — Ordonnancement |  |
-| Arij [nom à compléter] | M2 — Capteurs |  |
-| Kallel [prénom et nom à compléter] | M3 — Bases et réseau radio |  |
+| Tasnime Missaoui| M4 — Ordonnancement |  |
+| Arij Chebbi | M2 — Capteurs |  |
+| Mohamed Amine Kallel | M3 — Bases et réseau radio |  |
 | Abdelaziz Mseddi | M5 — Tournées |  |
-| Youssef [nom à compléter] | M6 — Énergie |  |
-| Alaa [nom à compléter] | M7 — Recharge |  |
-| Nour [nom à compléter] | M8 — Réseau routier |  |
+| Youssef Ben Khoud | M6 — Énergie |  |
+| Alaa Eddine Fadhel | M7 — Recharge |  |
+| Nour Chachia | M8 — Réseau routier |  |
 
 ## Résumé
 
