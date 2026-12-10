@@ -458,7 +458,7 @@ data = load_directory("data/base", gouvernorat="Tunis")
 
 - **Partie A (PLNE / PLM, couverture par ensembles)** — `modules/m3_bases/model.py` : ouvrir les bases de coût minimal pour atteindre chaque zone en moins de `T_max`, au moins 2 bases pour les zones à risque élevé ou non couvertes par M2, une base de rattachement par zone, ravitaillement en vivres avec capacités (une grande zone peut être servie par plusieurs bases), budget `B_bases` (M1), sites interdits / isolés exclus. Le modèle reste toujours réalisable : ce qui manque (zone non desservie, seconde base, tonnes non livrées) est pénalisé et signalé. Analyse CH3 incluse : relaxation linéaire, arrondi, nœuds de Branch and Bound, gap.
 - **Partie B (graphe)** — `modules/m3_bases/kruskal.py` : arbre couvrant minimal sur bases ouvertes + centre de commandement, Kruskal codé à la main avec union-find (vérifié contre `networkx.minimum_spanning_tree`).
-- **Temps provisoires** — `modules/m3_bases/temps.py` : en attendant M8, plus courts chemins sur le réseau routier **complet** (routes inondées ralenties × 1,5, ou coupées pour S1).
+- **Temps de trajet** — fournis par **M8** dans la chaîne (« Tout résoudre ») et sur la page M3. `modules/m3_bases/temps.py` ne sert que de secours si M3 tourne seul, sans M8 : plus courts chemins sur le réseau routier **complet** (mêmes temps que M8, vérifié par `test_m8_donne_les_memes_temps_que_le_provisoire_de_m3`).
 
 ## Interface
 
@@ -466,14 +466,19 @@ data = load_directory("data/base", gouvernorat="Tunis")
 from core.loader import load_directory
 from modules.m3_bases.model import solve
 
-nodes = load_directory("data/base", gouvernorat="Grand Tunis")["nodes"]   # 40 zones, 8 sites
-roads = load_directory("data/base")["roads"]                              # réseau COMPLET
+# Dans la chaîne complète (recommandé) : M1, M8 et M2 tournent avant M3
+from core.pipeline import run_pipeline
+res = run_pipeline(gouvernorat="Tunis")["m3"]
+
+# Seul (temps de secours calculés sur le réseau complet si upstream n'a pas de « temps »)
+nodes = load_directory("data/base", gouvernorat="Tunis")["nodes"]   # 40 zones, 8 sites
+roads = load_directory("data/base")["roads"]                        # réseau COMPLET
 res = solve({"nodes": nodes, "roads": roads}, upstream, {"T_max_min": 30})
 ```
 
 - `data["nodes"]` : zones et sites (mocks ou gouvernorat filtré). `data["roads"]` : réseau complet, utilisé seulement si `upstream` n'a pas de `temps` (ne pas passer les routes filtrées du gouvernorat : le graphe serait morcelé).
 - `upstream` (à plat ou rangé par module, ex. `upstream["m8"]["temps"]`) : `temps` et `isolees` (M8), `couverture` (M2), `budgets` (M1) — tous optionnels si `data["roads"]` est fourni.
-- `params` : voir `PARAMS_DEFAUT` dans `model.py` et `data/mocks/m3_params.json`. Pour les scénarios : S1 → `routes_coupees: true` ; S3 → `B_bases` réduit par M1 ; S5 → `sites_interdits: ["S0001"]`.
+- `params` : voir `PARAMS_DEFAUT` dans `model.py` et `data/mocks/m3_params.json`. Scénarios (`data/scenarios/`) : S1 → temps et zones isolées de M8 en crue centennale ; S3 → `B_bases` = 150 000 DT donné par M1 ; S5 → `sites_interdits: ["S0050"]` ; S2 et S4 ne changent rien pour M3.
 - Sorties (`outputs`, vérifiées par `check_outputs("m3", …)`) : `bases`, `affectation` (toutes les zones), `liaisons_radio` (le centre de commandement s'appelle `CC`).
 - KPI utiles au tableau de bord : `nb_bases`, `cout_bases_dt`, `cout_radio_dt`, `temps_moyen_min`, `temps_max_min`, `zones_non_desservies`, `zones_sans_route`, `penurie_t`, `ecart_relaxation_pct`.
 
@@ -481,8 +486,8 @@ res = solve({"nodes": nodes, "roads": roads}, upstream, {"T_max_min": 30})
 
 | Fichier | Contenu |
 |---|---|
-| `data/mocks/m8_temps.csv` | Matrice des temps **provisoire** de la ville fictive (networkx sur `roads.csv`, arcs `inondee = 1` retirés), en attendant M8. |
-| `data/mocks/m8_isolees.csv` | Zones isolées provisoires (aucune). |
+| `data/mocks/m8_temps.csv` | Matrice des temps de la ville fictive (networkx sur `roads.csv`, arcs `inondee = 1` retirés), écrite avant que M8 existe ; sert encore aux tests et à la page en mode « ville fictive ». |
+| `data/mocks/m8_isolees.csv` | Zones isolées de la ville fictive (aucune). |
 | `data/mocks/m2_couverture.csv` | Sortie de M2 sur ses mocks (Z06 non couverte). |
 | `data/mocks/m3_params.json` | Paramètres M3 de la ville fictive. |
 | `data/mocks/m3_bases.csv`, `m3_affectation.csv`, `m3_liaisons_radio.csv` | Sorties M3 pour M4, M5, M7 et les cartes (ville fictive). |
@@ -490,14 +495,14 @@ res = solve({"nodes": nodes, "roads": roads}, upstream, {"T_max_min": 30})
 ## Résultats
 
 - **Ville fictive (S0)** : 4 bases (S02, S03, S05, S06) pour 298 000 DT sur 300 000 ; temps moyen 8,1 min, max 14 min ; réseau radio de 4 liaisons pour 33 108 DT.
-- **Grand Tunis (S0, `T_max` = 30 min)** : 3 bases (S0001, S0063, S0051) pour 276 000 DT ; 40 zones desservies, mais **113 t de vivres sur 578 t non livrées** (bases pleines). Avec `B_bases = 371 000 DT`, 4 bases livrent tout.
+- **Tunis, chaîne complète (S0, `T_max` = 30 min)** : 3 bases (S0215, S0050, S0051) pour 285 000 DT ; 40 zones desservies avec 2 bases à moins de 30 min, mais **93 t de vivres sur 573 t non livrées** (bases pleines) ; radio 3 986 DT. Avec `B_bases = 371 000 DT`, 4 bases livrent tout.
+- **Scénarios** : S1 → 12 zones isolées (accès nautique), 3 hors délai ; S3 (150 000 DT) → 1 base, 413 t non livrées, aucune seconde base ; S5 (S0050 inondée) → S0001 la remplace, 276 000 DT, 108 t non livrées ; S2 et S4 → identiques à S0. Détail : [`report/m3_bases.md`](report/m3_bases.md) §6.
 
 ## Tests et page
 
 ```bash
 python -m pytest tests/test_m3_model.py tests/test_mock_m3.py -v
-streamlit run app/Home.py   # puis la page « Bases » : ville fictive ou gouvernorat réel
-<<<<<<< Updated upstream
+streamlit run app/Home.py   # puis la page « Bases » : ville fictive ou gouvernorat réel (temps de M8)
 ```
 
 # Module M7 — Bornes de recharge des véhicules d'urgence (PLM, charge fixe)
@@ -1155,9 +1160,6 @@ la trace à la main du rapport, les routes coupées et ralenties, les zones isol
 une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
 de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
 entre M3 et M8, l'import de fichiers (CSV, Excel, JSON, erreurs expliquées), et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.
-=======
-```
->>>>>>> Stashed changes
 
 
 
