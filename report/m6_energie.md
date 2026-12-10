@@ -38,52 +38,51 @@ Les pénalités sont très fortes pour les sites prioritaires (1000 DT/kWh pour 
 
 ## 6. Données
 
-Les données sont fictives (ville mock). Le groupe électrogène fournit 100 kW à chaque période. Les batteries font 300 kWh, avec une puissance de 100 kW. Les données réelles (`centrales.csv`, `infrastructures_critiques.csv`, `periodes.csv`) ne sont pas encore intégrées.
+Les sources, capacités, sites critiques et demandes viennent de la ville fictive (`data/mocks/m6_*.csv`). Les postes viennent des données du gouvernorat : les sites réels (`S0001`…) et leur `capacite_borne_kw` dans `data/base/nodes.csv`. La maquette `S01` à `S06` ne sert qu'aux tests. Les données de production réelles (`centrales.csv`, `infrastructures_critiques.csv`, `periodes.csv`) ne sont pas encore intégrées.
 
 ## 7. Résultats
 
-| Cas | Coût total | Délestage | Délestage critique |
+Scénarios du plan, sur M6 seul :
+
+| Scénario | Coût M6 | Délestage | Dont critique |
 |---|---|---|---|
-| Normal, avec batteries | 588 DT | 0 kWh | 0 kWh |
+| S0 — référence | 588 DT | 0 kWh | 0 kWh |
+| S2 — panne de la centrale (réseau × 0) | 9 496 DT | 260 kWh | 0 kWh |
+| S4 — carburant +30 % | 634,80 DT | 0 kWh | 0 kWh |
+
+Sensibilité sur le groupe, sur M6 seul :
+
+| Cas | Coût total | Délestage | Dont critique |
+|---|---|---|---|
 | Normal, sans batteries | 708 DT | 0 kWh | 0 kWh |
 | Groupe à 50 % | 588 DT | 0 kWh | 0 kWh |
-| Groupe hors service | 5432 DT | 260 kWh | 0 kWh |
+| Groupe hors service | 5 432 DT | 260 kWh | 0 kWh |
 
-Les batteries font économiser environ 120 DT : elles déplacent de l'énergie du groupe (0,60 DT/kWh) vers le réseau (0,20 DT/kWh).
+Effet sur M7, chaîne complète à Tunis (8 sites) :
+
+| Scénario | Couverture des véhicules | Énergie non fournie aux véhicules | Pic de puissance |
+|---|---|---|---|
+| S0 | 92,0 % | 42,2 kWh | 57,0 kW |
+| S2 | 77,6 % | 118,1 kWh | 44,8 kW |
+| S4 | 92,0 % | 42,2 kWh | 57,0 kW |
+
+L'objectif de M7 passe de 5,66·10⁵ (S0) à 1,33·10⁶ (S2). En S4, il ne change pas.
 
 ## 8. Analyse
 
 - **Délestage nul dans le cas normal** : le réseau, le solaire, le groupe et les batteries suffisent à couvrir la demande totale de 150 kW à chaque période. Les 90 kW critiques (H01 et C01) sont donc servis sans coupure.
-- **Groupe hors service** : le réseau est coupé pendant la crue, donc le délestage apparaît. Il touche les sites non critiques (P01 et A01) : la contrainte « critique = 0 » reste respectée, et le modèle sacrifie d'abord les sites à faible pénalité.
 - **Contraintes actives à l'optimum** : le bilan est actif sur les 12 périodes. La capacité du réseau est atteinte aux périodes 4 à 8 (réseau à 0 kW pendant la crue). La capacité du solaire est atteinte à chaque période. Le groupe n'est jamais à pleine capacité : il produit 90 kW à la période 4 et 40 kW à la période 5, et ne sert pas aux autres périodes. Le budget carburant n'est pas atteint : 156 DT de carburant sont consommés sur les 200 000 DT disponibles.
 - **Valeurs duales** : le bilan a une valeur duale de 0,4 aux périodes 1 à 3 et 9 à 12, et de 1,2 aux périodes 4 à 8. Comme une période dure 2 h, on divise par 2 : 0,2 DT/kWh (coût du réseau) hors crue, et 0,6 DT/kWh (coût du groupe) pendant la crue. C'est le coût marginal d'un kWh supplémentaire.
 - **Batteries** : elles se chargent avant la crue (périodes 1 à 3, stock maximal de 300 kWh à la période 3), puis se déchargent pendant la crue (périodes 5 à 8). Leur stock tombe à 0 kWh à la période 8.
+- **S2 (panne de la centrale)** : la coupure du réseau force 260 kWh de délestage, uniquement sur les sites non critiques (P01 et A01). Le groupe devient la seule source pendant la crue, à 0,60 DT/kWh, d'où le coût de 9 496 DT. Pour M7, la puissance nette passe de 1 800 à 1 670 kW·période, et la couverture des véhicules baisse de 92 % à 78 %.
+- **S4 (carburant +30 %)** : le coût augmente de 46,80 DT (156 DT × 0,3), mais la solution ne change pas. Pour M7, S4 n'a aucun effet dans ces données : le déplacement y coûte 0 DT, donc le prix du km n'intervient pas.
+- **Répartition aux postes** : la puissance nette est répartie entre les postes proportionnellement à `capacite_borne_kw`. À Tunis, cela donne 1/8 de la production nette à chaque site. C'est un choix de modélisation, à présenter comme tel.
 - **Valeurs fractionnaires** : les kWh ne sont pas entiers, ce qui est normal pour un problème linéaire (voir le cours : « 20,25 soldats »).
 
 ## 9. Limites
 
-- Données fictives : les résultats illustrent le modèle, ils ne prédisent pas une crue réelle.
-- Postes provisoires : S01 à S06, avec S03 à S06 à 0 kW faute de sources rattachées. À valider avec M7.
+- Données de production fictives : la taille du réseau et du groupe est à valider avec l'équipe. Avec des valeurs réelles, la puissance par poste changera fortement.
+- Données réelles non intégrées : `centrales.csv`, `infrastructures_critiques.csv`, `periodes.csv`.
+- Répartition proportionnelle aux bornes : hypothèse, pas une topologie électrique réelle.
+- S4 sans effet sur M7 : le prix du km n'intervient que si un déplacement coûte quelque chose dans la solution.
 - Solution exacte : problème linéaire, donc gap = 0.
-
-## 10. Petite instance résolue à la main
-
-Un seul site, demande 100 kW. Deux sources : réseau (capacité 60 kW, coût 0,20 DT/kWh) et groupe (capacité 100 kW, coût 0,60 DT/kWh).
-
-**Modèle :**
-
-min 0,2 p₁ + 0,6 p₂ s.c. p₁ ≤ 60, p₂ ≤ 100, p₁ + p₂ ≥ 100, p₁, p₂ ≥ 0
-
-**Graphique :** la zone admissible est délimitée par les droites p₁ = 60, p₂ = 100 et p₁ + p₂ = 100.
-
-**Sommets :**
-
-| Point (p₁, p₂) | Coût (DT/h) |
-|---|---|
-| (60, 40) | 36 |
-| (0, 100) | 60 |
-| (60, 100) | 72 |
-
-**Solution optimale :** p₁ = 60, p₂ = 40, coût 36 DT/h. Contraintes actives : p₁ = 60 et p₁ + p₂ = 100. La valeur duale de la demande vaut 0,6 DT/h par kW : c'est le coût du groupe, qui est la source marginale.
-
-**Vérification avec Gurobi :** p₁ = 60, p₂ = 40, coût 36 DT/h. La contrainte du réseau et la demande sont actives, la contrainte du groupe ne l'est pas (slack 60). La valeur duale de la demande vaut 0,6. Le résultat coïncide avec le calcul à la main.
