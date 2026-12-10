@@ -1,8 +1,9 @@
-"""Temps de trajet provisoires pour M3, en attendant la matrice de M8.
+"""Temps de trajet de secours pour M3, quand la matrice de M8 n'est pas fournie.
 
-Le plan prévoit une « matrice des temps provisoire calculée avec networkx »
-pour que les modules puissent démarrer avant M8. Cette fonction la calcule
-uniquement pour les paires site candidat <-> zone dont M3 a besoin.
+Dans la chaîne (core/pipeline.py) et sur la page M3, les temps viennent de M8.
+Ce module reste la « matrice des temps provisoire calculée avec networkx » du
+plan : elle a permis de développer M3 avant M8 et sert encore si M3 tourne seul.
+Elle est calculée uniquement pour les paires site candidat <-> zone utiles à M3.
 
 Important : les plus courts chemins sont calculés sur le réseau routier COMPLET
 (data/base/roads.csv non filtré), puis restreints aux nœuds sélectionnés. Si on
