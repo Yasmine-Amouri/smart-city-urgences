@@ -183,7 +183,7 @@ Les 3 trajets les plus longs depuis le centre de Tunis (N0001), calculés automa
 
 Le plan demande « l'itinéraire de chaque zone vers l'abri le plus proche, affiché sur la carte ». Pour chaque zone `i`, on cherche l'abri `j` qui minimise `δ(i, j)` (sens **zone → abri** : on évacue). Ces temps sont déjà dans la sortie `temps`, il n'y a pas de calcul supplémentaire.
 
-**Choix des abris.** Les données n'ont pas de type « abri ». En attendant la décision de l'équipe, on garde les sites qui **peuvent accueillir des évacués**, d'après leur nom (`abris_par_type`) : hôpitaux, cliniques, centres de santé, dispensaires, protection civile, casernes, SAMU (noms en français, anglais et arabe), sans les cabinets, laboratoires, pharmacies, opticiens, centres d'imagerie. **185 sites sur 216** sont retenus. Le paramètre `abris` permet d'imposer une autre liste, et la page 8 permet de cocher les sites à la main.
+**Choix des abris.** Les données n'ont pas de type « abri ». On garde les sites qui **peuvent accueillir des évacués**, d'après leur nom (`abris_par_type`) : hôpitaux, cliniques, centres de santé, dispensaires, protection civile, casernes, SAMU (noms en français, anglais et arabe), sans les cabinets, laboratoires, pharmacies, opticiens, centres d'imagerie. **185 sites sur 216** sont retenus. Le paramètre `abris` permet d'imposer une autre liste, et la page 8 permet de cocher les sites à la main.
 
 **Résultats (Tunis).**
 
@@ -306,13 +306,13 @@ Résultats de M8 dans la chaîne complète, pour les six scénarios de `data/sce
 
 > **Résumé pour la partie « Limites et perspectives » du rapport final :** M8 calcule des temps exacts, mais sur un réseau routier généré (pas les vraies routes) et avec des temps fixes pendant toute la crue ; les abris n'ont pas de capacité. Perspectives : un réseau routier réel (OpenStreetMap), des temps qui changent quand l'eau monte, et une affectation des zones aux abris avec capacités (PLNE).
 
-- **Données semi-synthétiques.** Les lieux et leurs coordonnées sont réels ; le réseau routier est généré (chaque lieu relié à ses 4 à 10 plus proches voisins, distance = distance à vol d'oiseau × 1,28, vitesse 65 km/h sur toutes les routes). Les temps calculés sont donc des ordres de grandeur, pas des temps de trajet réels. *(Source exacte à confirmer avec Arij.)*
+- **Données semi-synthétiques.** Les lieux et leurs coordonnées sont réels ; le réseau routier est généré (chaque lieu relié à ses 4 à 10 plus proches voisins, distance = distance à vol d'oiseau × 1,28, vitesse 65 km/h sur toutes les routes). Les temps calculés sont donc des ordres de grandeur, pas des temps de trajet réels.
 - **Une seule colonne `inondee`.** Les données ne distinguent pas une route « partiellement inondée » d'une route « coupée » ; le seuil de risque (§3) reconstitue cette distinction.
 - **Abris sans capacité** (§7). Perspective : un modèle d'affectation zones → abris avec capacités, en PLNE (une zone par abri) ou en PL de transport (une zone répartie entre plusieurs abris).
 - **Temps statiques.** L'eau monte et descend ; un modèle dynamique (graphe dont les poids changent par période) donnerait des itinéraires qui évitent les routes **avant** qu'elles soient coupées.
 - **PLNE sur un sous-graphe** à cause de la licence gratuite (§6.2) ; avec une licence académique, la même vérification tournerait sur le graphe complet.
 
-## 11. Hypothèses retenues (à valider avec l'équipe)
+## 11. Hypothèses retenues
 
 1. Centre de commandement : la zone la plus peuplée de la sélection (comme M3).
 2. Zone isolée : pas d'aller **ou** pas de retour depuis le centre (deux BFS).
