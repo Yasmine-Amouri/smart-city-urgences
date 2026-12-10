@@ -3,23 +3,21 @@
 ## Rapport de projet de recherche opérationnelle
 
 **Année universitaire : 2026–2027**
-**Groupe :** [à compléter]
+**Groupe :** 7
 **Date :** décembre 2026
 
 ## Présentation des membres du groupe
 
-Compléter les noms de famille manquants et insérer une photo d’identité pour chaque membre, conformément au sujet.
-
 | Membre | Module / responsabilité | Photo d’identité |
 |---|---|---|
 | Yasmine Amouri | M1 — Budget |  |
-| Tasnime [nom à compléter] | M4 — Ordonnancement |  |
-| Arij [nom à compléter] | M2 — Capteurs |  |
-| Kallel [prénom et nom à compléter] | M3 — Bases et réseau radio |  |
+| Arij Chebbi | M2 — Capteurs |  |
+| Mohamed Amine Kallel | M3 — Bases et réseau radio |  |
+| Tasnime Missaoui | M4 — Ordonnancement |  |
 | Abdelaziz Mseddi | M5 — Tournées |  |
-| Youssef [nom à compléter] | M6 — Énergie |  |
-| Alaa [nom à compléter] | M7 — Recharge |  |
-| Nour [nom à compléter] | M8 — Réseau routier |  |
+| Youssef Ben Khoud | M6 — Énergie |  |
+| Alaa Fadhel | M7 — Recharge |  |
+| Nour Chachia | M8 — Réseau routier |  |
 
 ## Résumé
 
@@ -41,7 +39,7 @@ La problématique est donc : **comment coordonner, sous des contraintes de budge
 
 Les noms et coordonnées des lieux sont géographiques. En revanche, le rapport M8 indique que le réseau routier et ses caractéristiques sont générés; les populations, risques, demandes, capacités et coûts opérationnels sont également construits pour le projet, et ne sont pas des observations terrain validées. Les temps et distances calculés sur ce réseau sont des ordres de grandeur.
 
-`data/mocks/` fournit une petite ville fictive utilisée pour les essais et plusieurs démonstrations. Des paramètres et entrées de modules y sont aussi fictifs. M6 utilise encore exclusivement ces données de démonstration; ses fichiers prévus pour des centrales, infrastructures critiques et périodes réelles ne sont pas intégrés.
+`data/mocks/` fournit une petite ville fictive utilisée pour les essais et plusieurs démonstrations. Des paramètres et entrées de modules y sont aussi fictifs. Le modèle de production de M6 lit encore ses sources d’énergie, capacités, sites critiques et demandes dans `data/mocks/m6_*.csv`. Dans la chaîne régionale, il utilise toutefois les sites et leur capacité de borne depuis `data/base/nodes.csv` pour répartir la puissance calculée entre les postes, proportionnellement à cette capacité. Cette répartition est une hypothèse simplificatrice, pas une représentation du réseau électrique réel. Les données de centrales, d’infrastructures critiques et de périodes réelles ne sont pas intégrées.
 
 Les scénarios S0 à S5 sont des situations hypothétiques définies par des changements de paramètres. Ils permettent de comparer les modèles, mais ne représentent pas des prévisions météorologiques ou des décisions officielles.
 
@@ -133,6 +131,19 @@ L’ordre du pipeline est **M1 → M8 → M2 → M3 → M4 → M6 → M5 → M7*
 
 ## 4. Modèles mathématiques
 
+| Module | Décision / méthode | Classe |
+|---|---|---|
+| M1 | Répartir un budget entre projets | PL |
+| M2 | Choisir des sites de capteurs pour maximiser la couverture | PLNE |
+| M3 | Ouvrir et affecter des bases; relier les bases par arbre couvrant minimal (Kruskal) | PLM + algorithme de graphe |
+| M4 | Affecter et ordonnancer les interventions | PLM |
+| M5 | Construire des tournées de livraison pour un véhicule ou une flotte | PLNE |
+| M6 | Produire et stocker l’énergie sur plusieurs périodes | PL |
+| M7 | Ouvrir des stations, installer des bornes et planifier la recharge | PLM |
+| M8 | Calculer les chemins et l’isolement par graphes; vérifier des chemins par PLNE | Graphes + PLNE |
+
+M1 et M6 utilisent des variables continues; M2 et M5 des variables binaires ou entières; M3 et M4 combinent variables binaires et continues; M7 combine variables binaires, entières et continues. M8 emploie principalement des algorithmes de graphes et un PLNE de vérification.
+
 ### 4.1 M1 — Allocation du budget de préparation (PL)
 
 **Ensembles et paramètres.** `J` projets candidats; `C` catégories; `Z` zones. Pour le projet `j`, `c_j` est son coût complet, `v_j` son score synthétique, `cat(j)` sa catégorie et `zone(j)` sa zone. `B` est le budget total; `L_c`, `U_c` sont les bornes budgétaires de la catégorie `c`; `P_z` est le plancher de la zone prioritaire `z`.
@@ -179,6 +190,8 @@ x_j, y_i ∈ {0,1}
 
 Si aucun site ne couvre une zone, son indicateur est fixé à zéro. La version du code consultée maximise la population pondérée par le risque sous budget; les contraintes supplémentaires évoquées dans la fiche initiale (redondance, proximité entre capteurs et relais) ne figurent pas dans la formulation actuellement implémentée. Les sorties `capteurs` et `couverture` alimentent les cartes, M3 et M4.
 
+La page M2 permet de choisir les données régionales par gouvernorat ou les mocks de test; le budget des capteurs est repris de M1 lorsqu’il est disponible. Sur le jeu de mocks (8 zones, 6 sites, budget de 100 000 DT), le rapport M2 documente une solution optimale de 4 capteurs, couvrant 7 zones et utilisant 96 000 DT. Ce résultat illustre le modèle sur un petit jeu fictif; il ne constitue pas un résultat régional. Les détails figurent dans [la synthèse M2](m2_capteurs_synthese.md).
+
 ### 4.3 M3 — Bases de secours et réseau radio (PLM + Kruskal)
 
 **Partie A : localisation et ravitaillement.** `J` sites, `I` zones; `A(i)` sites accessibles; `N(i)` sites accessibles dans le délai `T_max` (si aucun site n’y satisfait, l’ensemble accessible sert de repli); `I_R` zones exigeant une deuxième base. `f_j` est le coût fixe d’ouverture, `t_ij` le temps, `q_i` la demande de vivres, `Cap_j` la capacité, `B_bases` le budget. Des pénalités élevées signalent une zone non desservie, un manque de redondance ou une pénurie.
@@ -203,7 +216,7 @@ y_j,x_ij binaires; w_ij,nd_i,m_i,p_i ≥ 0
 
 Les pénalités rendent le modèle tolérant aux budgets insuffisants : au lieu d’échouer, il quantifie la couverture, la redondance ou les livraisons manquantes. Une zone possède une base de rattachement, mais ses vivres peuvent être partagés entre plusieurs bases.
 
-**Partie B : réseau radio.** Les sommets sont les bases ouvertes et le centre de commandement. Pour une paire `a,b`, le coût est `c_ab = 1 300 d_ab + 5 000 I_ab` DT, où `d_ab` est la distance en km et `I_ab=1` si la liaison traverse une zone inondée (0 sinon). Kruskal trie les liaisons par coût et conserve celles qui relient deux composantes distinctes jusqu’à obtenir un arbre couvrant minimal de `|V|−1` arêtes. Les sorties M3 comprennent `bases`, `affectation` et `liaisons_radio`.
+**Partie B : réseau radio.** Les sommets sont les bases ouvertes et le centre de commandement. Une liaison forme une arête entre deux sommets; un arbre couvrant relie tous les sommets sans cycle, et l’arbre couvrant minimal est celui dont le coût total est le plus faible. Pour une paire `a,b`, le coût est `c_ab = 1 300 d_ab + 5 000 I_ab` DT, où `d_ab` est la distance en km et `I_ab=1` si la liaison traverse une zone inondée (0 sinon). Kruskal trie les liaisons par coût et conserve celles qui relient deux composantes distinctes jusqu’à obtenir un arbre couvrant minimal de `|V|−1` arêtes. Les sorties M3 comprennent `bases`, `affectation` et `liaisons_radio`.
 
 ### 4.4 M4 — Ordonnancement des interventions (PLM)
 
@@ -244,6 +257,21 @@ x_ij ∈ {0,1}; u_i entiers bornés
 
 Les contraintes de degré forment une tournée; MTZ élimine les cycles séparés du dépôt. La version flotte affecte également chaque lot à un camion de sa base, équilibre les entrées/sorties, limite la charge par capacité, et applique MTZ par véhicule. M5 minimise les kilomètres; la consommation estimée (distance × kWh/km) est transmise à M7.
 
+**Mode flotte.** Pour une base `b`, `P_b` désigne les lots qui lui sont affectés; `K_b` les camions rattachés à cette base; `D_b` son nœud de dépôt. `q_i` est la quantité du lot `i`, `Q_k` la capacité du camion `k` et `A_k` les arcs orientés disponibles pour celui-ci. `x_kij ∈ {0,1}` indique si le camion `k` emprunte `(i,j)`; `u_ki` est le rang de visite du lot `i`.
+
+```text
+min Σ_k Σ_(i,j)∈A_k d_ij x_kij                    kilomètres totaux
+
+Σ_(k∈K_b) Σ_(i:(i,j)∈A_k) x_kij = 1             ∀b, j∈P_b
+Σ_j x_k,D_b,j = Σ_i x_k,i,D_b ≤ 1               ∀b, k∈K_b
+Σ_i x_k,i,j = Σ_l x_k,j,l                       ∀b, k∈K_b, j∈P_b
+Σ_(i∈P_b) q_i Σ_(j:(j,i)∈A_k) x_k,j,i ≤ Q_k    ∀b, k∈K_b
+u_ki − u_kj + |P_b| x_kij ≤ |P_b|−1             ∀b,k, i≠j∈P_b
+x_kij ∈ {0,1}; 1 ≤ u_ki ≤ |P_b|
+```
+
+Chaque lot est desservi une seule fois par un camion de sa base; chaque camion effectue au plus une tournée qui revient à son dépôt. La contrainte de capacité porte sur les lots visités. Les rangs MTZ empêchent les sous-tours entre livraisons. La consommation transmise à M7 vaut, pour chaque camion, `distance_k × kWh_par_km_k`.
+
 ### 4.6 M6 — Production d’énergie (PL multi-périodes)
 
 `G` sources; `L` sites critiques; `T` périodes de deux heures. Paramètres : coûts `c_g`, capacités `Cap_gt`, demandes `D_lt`, pénalités de délestage `π_l`, durée `Δ=2h`, budget carburant `B_energie`, puissance de batterie `P_bat` et capacité de stockage `S_max`.
@@ -265,29 +293,30 @@ La fonction objectif minimise les coûts de production et les pénalités d’é
 
 ### 4.7 M7 — Bornes de recharge (PLM)
 
-`S` sites, `V` véhicules, `T` périodes, `A(v)` sites accessibles au véhicule `v`. Paramètres : coût fixe `f_s`, coût d’une borne `c_b`, puissance `P_b`, nombre maximal `N_max`, puissance du poste `K_st`, besoin énergétique `b_v`, prix `π_t`, budget M1 `B_recharge`, durée d’une période `Δ`.
+`S` sites, `V` véhicules, `T` périodes, `A(v)` sites accessibles au véhicule `v`, `T(v)` périodes où il peut recharger. Paramètres : coût fixe `f_s`, coût d’une borne `c_b`, puissance `P_b`, nombre maximal `N_max`, puissance du poste `K_st`, besoin énergétique `b_v`, puissance maximale acceptée `p_v`, prix `π_t`, budget M1 `B_recharge`, durée d’une période `Δ`, distance aller-retour `d_vs`, dépassement du temps d’accès maximal `r_vs`, coût kilométrique `c_km` et pénalités `P_acc`, `P_kwh`, `P_v`.
 
-Variables : `y_s` binaire (site ouvert); `n_s` entière (bornes); `z_vs` binaire (site affecté); `w_vst` binaire (occupation); `e_vst,q_st ≥ 0` énergie; `nf_v,nr_v ≥ 0` écarts pénalisés.
+Variables : `y_s` binaire (site ouvert); `n_s` entière (bornes); `z_vs` binaire (site affecté); `w_vst` binaire (occupation); `e_vst,q_st ≥ 0` énergie; `nf_v ≥ 0` énergie non fournie et `nr_v ∈ [0,1]` véhicule sans station.
 
 ```text
 min Σ_s f_s y_s + c_bΣ_s n_s + Σ_(s,t)π_t q_st
-    + coût_trajets + pénalités_accès + P_kwhΣ_v nf_v + P_vΣ_v nr_v
+    + c_kmΣ_(v,s) d_vs z_vs + P_accΣ_(v,s) r_vs z_vs
+    + P_kwhΣ_v nf_v + P_vΣ_v nr_v
 Σ_(s∈A(v)) z_vs + nr_v = 1                   ∀v
 z_vs ≤ y_s;  w_vst ≤ z_vs
 e_vst ≤ min(P_b,p_v) Δ w_vst
-Σ_(s,t) e_vst + nf_v = b_v                    ∀v
-Σ_v w_vst ≤ n_s;  q_st = Σ_v e_vst
+Σ_(s∈A(v),t∈T(v)) e_vst + nf_v = b_v          ∀v
+Σ_(v:s∈A(v),t∈T(v)) w_vst ≤ n_s;  q_st = Σ_(v:s∈A(v),t∈T(v)) e_vst
 q_st ≤ P_b Δ n_s;  q_st ≤ K_st Δ
 n_s ≤ N_max y_s;  n_s ≥ y_s
 Σ_s f_s y_s + c_bΣ_s n_s ≤ B_recharge
 y_s = 0 si le site est inondé, isolé ou interdit
 ```
 
-La contrainte `n_s ≤ N_max y_s` lie l’installation des bornes à l’ouverture du site. Les pénalités d’écart gardent le modèle informatif même si budget ou puissance ne suffisent pas; les sorties sont les stations et le plan de recharge.
+Ici, `d_vs` est la distance aller-retour jusqu’à la station, `r_vs` le dépassement du temps d’accès maximal, et `P_acc`, `P_kwh`, `P_v` leurs pénalités respectives. La contrainte `n_s ≤ N_max y_s` lie l’installation des bornes à l’ouverture du site. Les pénalités d’écart gardent le modèle informatif même si budget ou puissance ne suffisent pas; les sorties sont les stations et le plan de recharge.
 
 ### 4.8 M8 — Réseau inondé (graphes et PLNE de vérification)
 
-Le réseau est un graphe orienté pondéré `G=(V,A)` : chaque arc est un tronçon de route, de poids temps `t_a`. En crue moyenne, le temps des routes inondées est multiplié par `f` (1,5 par défaut). Dans S1, les arcs inondés entre deux lieux dépassant le seuil de risque sont supprimés; les autres sont ralentis. Dijkstra calcule les plus courts chemins; BFS sur le graphe et son inverse détermine les zones qui ne peuvent ni être atteintes depuis le centre ni rejoindre celui-ci.
+Le réseau est un graphe orienté pondéré `G=(V,A)` : chaque sommet représente un lieu et chaque arc un tronçon de route, de poids temps `t_a`. Un chemin est une suite d’arcs reliant une origine à une destination; son coût est la somme des temps de ses arcs. Deux sommets sont connexes s’il existe un chemin entre eux. En crue moyenne, le temps des routes inondées est multiplié par `f` (1,5 par défaut). Dans S1, les arcs inondés entre deux lieux dépassant le seuil de risque sont supprimés; les autres sont ralentis. Dijkstra calcule les plus courts chemins; BFS sur le graphe et son inverse détermine les zones qui ne peuvent ni être atteintes depuis le centre ni rejoindre celui-ci.
 
 Pour vérifier Dijkstra sur certaines paires origine-destination, M8 résout un PLNE de plus court chemin. `x_a ∈ {0,1}` indique si l’arc est emprunté; `b_v` vaut 1 à l’origine, −1 à la destination, 0 ailleurs.
 
@@ -329,6 +358,12 @@ L’application utilise Streamlit. L’accueil choisit le gouvernorat et le scé
 
 ### Page de comparaison des scénarios
 
+Cette page relance la chaîne complète pour S0 à S5 et présente les résultats dans un tableau comparatif, avec S0 comme référence, les écarts par scénario et des graphiques pour lire les variations. Elle permet d’examiner les effets d’une crue centennale, d’une panne de la centrale, d’une réduction de budget, d’une hausse du carburant et de l’indisponibilité d’une base. Les KPI à comparer sont le budget et le coût total, la population couverte par M2, les temps de réponse moyen et maximal, le retard total pondéré et le nombre d’interventions en retard, la distance des tournées, l’énergie délestée (dont la part critique), l’accès aux abris, le nombre de bornes installées et l’écart entre relaxation linéaire et solution entière. Les statuts des modules permettent de repérer les calculs en erreur ou les indicateurs indisponibles.
+
+La comparaison doit être interprétée avec les limites des données et des modèles décrites ci-dessous : certaines entrées restent fictives, et les KPI disponibles varient selon les modules.
+
+*Capture de la page de comparaison à insérer.*
+
 
 
 ### Carte M8 — scénario S0
@@ -341,15 +376,15 @@ L’application utilise Streamlit. L’accueil choisit le gouvernorat et le scé
 
 ## 6. Scénarios, résultats et analyse
 
-Le moteur `core/scenarios.py` lit les scénarios S0 à S5, applique les paramètres ou facteurs, relance le pipeline, puis construit une comparaison des KPI par rapport à S0. Les résultats ci-dessous sont ceux déjà consignés dans les chapitres et le README du dépôt; ils n’ont pas été recalculés pour le présent rapport et doivent être revérifiés sur une exécution finale commune.
+Le moteur `core/scenarios.py` lit les scénarios S0 à S5, applique les paramètres ou facteurs, relance le pipeline, puis construit une comparaison des KPI par rapport à S0. La synthèse ci-dessous s’appuie sur les résultats documentés dans [le rapport d’architecture](architecture.md) et sur les analyses détaillées des rapports [M1](m1_budget.md), [M3](m3_bases.md), [M5](m5_tournees.md), [M6](m6_energie.md) et [M8](m8_evacuation.md).
 
 | Scénario | Variation | Résultats documentés / lecture |
 |---|---|---|
 | **S0 — Référence** | Crue moyenne; routes inondées ralenties ×1,5. | Base de comparaison. À Tunis, M8 rapporte 0 zone isolée et 14,7 min en moyenne vers l’abri. |
 | **S1 — Crue centennale** | Routes inondées coupées si les deux extrémités sont de risque 10; les autres sont ralenties ×2; M4 augmente le nombre d’interventions de 60 %. | À Tunis, M8 rapporte 484 routes coupées, 12 zones isolées sur 40 et un temps moyen des trajets possibles de 27,6 min, contre 19,4 min en S0 (+42 %). Le temps moyen vers un abri passe de 14,7 à 19,3 min. Les rapports M3/M5 décrivent aussi les conséquences sur bases, vivres et tournées. |
-| **S2 — Panne de la centrale principale** | Capacité de la source réseau de M6 mise à zéro; M7 utilise la puissance disponible qu’il reçoit ou son profil de repli. | Sur les mocks M6, la panne totale du groupe de secours dans un essai distinct conduit à 260 kWh de délestage, sans délestage critique. Les données régionales M6 n’étant pas intégrées, ce résultat n’est pas une mesure de la chaîne régionale S2. |
-| **S3 — Budget réduit** | Budget total M1 multiplié par 0,8 (1 000 000 à 800 000 DT dans l’instance de référence). | Le README consigne sur Tunis un objectif M1 de 282 981 à 261 062, M3 de 3 à 1 base et M7 de 3 à 1 borne. Ces chiffres doivent être reproduits après stabilisation du dépôt. |
-| **S4 — Carburant +30 %** | Hausse du coût kilométrique M7 et facteur de coût carburant prévu pour M6. | Le JSON précise que M6 ne lit pas encore le facteur de coût carburant; l’analyse de cette partie du scénario reste donc incomplète. |
+| **S2 — Panne de la centrale principale** | Capacité de la source réseau de M6 mise à zéro; M7 utilise la puissance disponible qu’il reçoit ou son profil de repli. | M6 rapporte 260 kWh de délestage, sans délestage critique, avec ses données de production synthétiques. Ce chiffre décrit le comportement du modèle dans la chaîne, pas une mesure d’un réseau électrique régional réel. |
+| **S3 — Budget réduit** | Budget total M1 multiplié par 0,8 (1 000 000 à 800 000 DT dans l’instance de référence). | Le README consigne sur Tunis un objectif M1 de 282 981 à 261 062, M3 de 3 à 1 base et M7 de 3 à 1 borne. |
+| **S4 — Carburant +30 %** | Hausse du coût kilométrique M7 et du coût du carburant pour les sources M6 qui en consomment. | Le modèle M6 applique le facteur de coût du carburant; son rapport consigne, sur son instance synthétique, un coût passant de 588 à 634,80 DT sans délestage. |
 | **S5 — Base de secours inondée** | S0050 interdit à M3/M7 et retiré des abris de M8. | Le chapitre M8 rapporte que le temps vers l’abri ne change pas à Tunis, car S0050 n’est l’abri le plus proche d’aucune zone; M3 rapporte une variation du choix/coût des bases et des vivres non livrés. |
 
 Ces résultats suggèrent que la perturbation routière S1 affecte fortement l’accès et l’isolement; S3 contraint les choix budgétaires aval; S5 n’affecte un module que si le site supprimé y est effectivement utilisé. Les résultats associés à des jeux fictifs ou à des extractions régionales doivent être interprétés dans leur périmètre, et non extrapolés à une intervention réelle.
@@ -359,13 +394,10 @@ Ces résultats suggèrent que la perturbation routière S1 affecte fortement l�
 - Les attributs opérationnels du jeu régional et plusieurs paramètres de modèles sont synthétiques; les coûts et bénéfices de M1 ne sont pas des estimations officielles.
 - Les temps et distances reposent sur un réseau routier généré, et ne remplacent pas des données de circulation ou d’inondation observées.
 - M6 reste alimenté par des données fictives et ses identifiants de postes ne sont pas encore cohérents avec les sites régionaux de M7. L’effet régional de certains scénarios énergétiques n’est donc pas établi.
-- Le coût carburant de M6 prévu dans S4 n’est pas encore appliqué par le modèle.
-- M2 réduit ses ensembles par priorité pour rester dans les limites de taille de Gurobi; les résultats portent sur les zones/sites retenus.
-- La page `app/pages/9_Scenarios.py` est vide dans la version examinée. Le moteur de scénarios et les fonctions de comparaison existent, mais l’interface de synthèse reste à réaliser.
-- Les résultats de scénarios proviennent de rapports et commits différents; il faut relancer S0–S5 avec les mêmes données, versions et gouvernorat, puis vérifier les statuts de tous les modules avant de figer l’analyse.
+- M2 limite par défaut son modèle à 450 zones et 450 sites, retenus par ordre de population × risque, pour contenir sa taille sous Gurobi; les résultats régionaux portent donc sur ces sous-ensembles prioritaires.
 - Les données de capacité des véhicules, des interventions, des batteries, des demandes et des coûts doivent être remplacées ou validées avec des sources de terrain avant un usage opérationnel.
 
-Les perspectives sont donc de finaliser l’interface de comparaison, raccorder les données énergétiques aux lieux régionaux, préciser les hypothèses et sources de données, puis refaire une campagne homogène de scénarios et d’exports.
+Les perspectives sont de raccorder les données énergétiques aux lieux régionaux, préciser les hypothèses et sources de données, puis refaire une campagne homogène de scénarios et d’exports.
 
 Une extension possible serait un module dédié à la protection contre les inondations (par exemple le choix des zones où renforcer des digues ou installer des pompes). Ce module n’est pas un neuvième module requis dans le périmètre actuel : aujourd’hui, M1 finance une catégorie `protection`, mais aucun modèle aval ne choisit ni ne planifie ces équipements. Pour rendre cette décision opérationnelle, il faudrait définir des sites et types de protection réalisables, leurs coûts et capacités, ainsi qu’une estimation documentée de leur effet sur l’exposition ou les dommages; le résultat pourrait ensuite modifier les risques ou les zones/routes protégées transmis aux autres modules.
 
@@ -373,4 +405,4 @@ Une extension possible serait un module dédié à la protection contre les inon
 
 Le projet met en place une chaîne de décision intégrée autour d’une inondation. Les modèles couvrent des décisions de programmation linéaire, linéaire en nombres entiers, mixte, ainsi que des algorithmes de graphes. Le contrat commun et le pipeline rendent explicites les échanges entre modules; l’interface Streamlit permet de lancer et d’examiner les calculs.
 
-Les résultats montrent comment une crue, une panne ou une réduction budgétaire peut se répercuter sur les décisions. Leur portée reste celle d’une démonstration de recherche opérationnelle tant que les données et hypothèses opérationnelles ne sont pas validées. La comparaison finale des six scénarios devra être mise à jour après achèvement de la page dédiée et une exécution complète sur la version remise.
+Les résultats montrent comment une crue, une panne ou une réduction budgétaire peut se répercuter sur les décisions. Leur portée reste celle d’une démonstration de recherche opérationnelle tant que les données et hypothèses opérationnelles ne sont pas validées.
