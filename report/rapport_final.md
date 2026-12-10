@@ -71,6 +71,10 @@ Une ligne de lieu associe un identifiant de nœud du graphe (`N…`) à un ident
 | `tests/` | Tests des modèles, contrats, pages et pipeline. |
 | `report/` | Présent rapport, chapitres détaillés de modules, schémas et captures. |
 
+![Architecture en couches de l’application](images/architecture_couches.png)
+
+*Figure — Organisation en couches de l’IHM, du cœur applicatif, des modèles et des données.*
+
 ### 3.2 Installation et exécution
 
 Python 3.11 est l’environnement de référence. Le projet utilise Gurobi via `gurobipy`; les modèles nécessitent une licence compatible avec la taille de l’instance. Les autres dépendances sont listées dans `requirements.txt` (pandas, openpyxl, Streamlit, Plotly, Folium, streamlit-folium, NetworkX et pytest, entre autres).
@@ -106,28 +110,15 @@ Le pipeline expose les sorties amont sous forme groupée (`upstream["m3"]["bases
 
 ### 3.4 Interconnexion et ordre d’exécution
 
-```mermaid
-flowchart LR
-  M1[M1 Budget] --> M8[M8 Réseau inondé]
-  M1 --> M2[M2 Capteurs]
-  M8 --> M2
-  M1 --> M3[M3 Bases et radio]
-  M8 --> M3
-  M2 --> M3
-  M2 --> M4[M4 Ordonnancement]
-  M3 --> M4
-  M8 --> M4
-  M1 --> M6[M6 Énergie]
-  M3 --> M5[M5 Tournées]
-  M8 --> M5
-  M1 --> M7[M7 Recharge]
-  M3 --> M7
-  M5 --> M7
-  M6 --> M7
-  M8 --> M7
-```
-
 L’ordre du pipeline est **M1 → M8 → M2 → M3 → M4 → M6 → M5 → M7**. M1 fixe les enveloppes budgétaires; M8 calcule les temps de trajet et l’isolement; M2 transmet la couverture à M3/M4; M3 fournit bases et affectations; M4 ordonne les interventions; M6 calcule la puissance disponible; M5 fournit les besoins de tournée; M7 termine par la recharge.
+
+![Schéma d’interconnexion des modules et de leurs sorties](images/architecture_interconnexion.png)
+
+*Figure — Principaux échanges de données entre les modules.*
+
+![Séquence d’exécution du pipeline](images/architecture_pipeline.png)
+
+*Figure — Appel du pipeline, exécution successive des fonctions `solve` et retour des résultats vers l’interface.*
 
 ## 4. Modèles mathématiques
 
@@ -318,6 +309,10 @@ Ici, `d_vs` est la distance aller-retour jusqu’à la station, `r_vs` le dépas
 
 Le réseau est un graphe orienté pondéré `G=(V,A)` : chaque sommet représente un lieu et chaque arc un tronçon de route, de poids temps `t_a`. Un chemin est une suite d’arcs reliant une origine à une destination; son coût est la somme des temps de ses arcs. Deux sommets sont connexes s’il existe un chemin entre eux. En crue moyenne, le temps des routes inondées est multiplié par `f` (1,5 par défaut). Dans S1, les arcs inondés entre deux lieux dépassant le seuil de risque sont supprimés; les autres sont ralentis. Dijkstra calcule les plus courts chemins; BFS sur le graphe et son inverse détermine les zones qui ne peuvent ni être atteintes depuis le centre ni rejoindre celui-ci.
 
+![Exemple de graphe pondéré utilisé pour illustrer Dijkstra](images/m8_exemple_dijkstra.png)
+
+*Figure — Petit réseau routier avec poids, une liaison inondée et un arc à sens unique.*
+
 Pour vérifier Dijkstra sur certaines paires origine-destination, M8 résout un PLNE de plus court chemin. `x_a ∈ {0,1}` indique si l’arc est emprunté; `b_v` vaut 1 à l’origine, −1 à la destination, 0 ailleurs.
 
 ```text
@@ -337,6 +332,10 @@ L’application utilise Streamlit. L’accueil choisit le gouvernorat et le scé
 ![Accueil de l’application](images/ihm_home.png)
 
 ![Tableau de bord](images/ihm_dashboard.png)
+
+![Accueil après le lancement du scénario S3 à Tunis](images/ihm_home_s3.png)
+
+*Figure — Résumé de la chaîne après le lancement de S3; les statuts et indicateurs des modules apparaissent dans le tableau.*
 
 ### Pages des modules
 
