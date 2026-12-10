@@ -42,16 +42,18 @@ if source_donnees == REEL:
 else:
     gouvernorat = "Mocks"
 
-b_capteurs = st.sidebar.slider("Budget capteurs (DT)", min_value=20_000, max_value=200_000,
-                               value=100_000, step=5_000)
 rayon_km = st.sidebar.slider("Rayon de couverture d'un capteur (km)", min_value=1.0,
                              max_value=15.0, value=6.5, step=0.5)
-limiter_pmax = st.sidebar.checkbox("Limiter le nombre maximal de capteurs (P_max)", value=False)
-p_max = (
-    st.sidebar.number_input("Nombre max de capteurs (P_max)", min_value=1, max_value=20, value=5)
-    if limiter_pmax
-    else None
-)
+
+# Le budget capteurs vient automatiquement de M1 (B_capteurs), pas d'un slider ici.
+b_capteurs = 100_000.0  # valeur par défaut si aucune enveloppe M1 n'est disponible
+upstream = st.session_state.get("m1_result", {}).get("outputs", {})
+if upstream and "budgets" in upstream and "B_capteurs" in upstream["budgets"]:
+    b_capteurs = float(upstream["budgets"]["B_capteurs"])
+    st.sidebar.caption(f"Budget capteurs (de M1) : {b_capteurs:,.0f} DT".replace(",", " "))
+else:
+    st.sidebar.caption(f"Budget capteurs (défaut) : {b_capteurs:,.0f} DT".replace(",", " "))
+
 lancer = st.sidebar.button("3. Résoudre", type="primary", width="stretch")
 
 # ---- 1) Données -------------------------------------------------------------
@@ -78,8 +80,6 @@ params = {
     "heure_detection_couverte_h": 0.5,
     "heure_detection_non_couverte_h": 4.0,
 }
-if p_max is not None:
-    params["P_max"] = int(p_max)
 
 # ---- 3) Résolution (relancée aussi quand les paramètres changent) -----------
 cle = (gouvernorat, len(data["nodes"]), json.dumps(params, sort_keys=True))
