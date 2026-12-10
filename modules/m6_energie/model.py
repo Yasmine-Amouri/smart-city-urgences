@@ -3,6 +3,12 @@
 Décide combien chaque source produit à chaque période pour alimenter les sites
 critiques quand la crue coupe une partie du réseau.
 Une période = 2 h. Puissances en kW, énergies en kWh.
+
+Sortie vers M7 (puissance_dispo) : la production nette du réseau à chaque
+période (production + décharge − charge des batteries), répartie entre les
+postes électriques proportionnellement à la capacité de borne de chaque site.
+Les postes sont les sites du gouvernorat (identifiants S0001…, données réelles),
+ou la liste de la maquette (S01…S06) si aucune donnée n'est fournie.
 """
 from pathlib import Path
 
@@ -25,6 +31,27 @@ def _lire_entrees():
     return sources, capacites, sites, demande
 
 
+def _parts_postes(data: dict) -> dict:
+    """Part de la production de chaque poste (les parts font 1).
+
+    Données réelles : poids = capacite_borne_kw de chaque site du gouvernorat.
+    Sinon (tests, maquette) : poids égaux sur les postes de m6_postes.csv.
+    """
+    nodes = data.get("nodes")
+    if isinstance(nodes, pd.DataFrame) and {"type", "site", "capacite_borne_kw"}.issubset(
+            nodes.columns):
+        sites = nodes.loc[(nodes["type"] == "site") & nodes["site"].notna()]
+        poids = dict(zip(sites["site"].astype(str),
+                         pd.to_numeric(sites["capacite_borne_kw"], errors="coerce")
+                         .fillna(0.0).astype(float)))
+    else:
+        poids = {p: 1.0 for p in pd.read_csv(MOCKS / "m6_postes.csv")["poste"]}
+    total = sum(poids.values())
+    if total <= 0:
+        raise ValueError("M6 : aucun poste avec une capacité de borne > 0.")
+    return {p: w / total for p, w in poids.items()}
+
+
 def solve(data: dict, upstream: dict, params: dict) -> dict:
     sources, capacites, sites, demande = _lire_entrees()
 
@@ -42,8 +69,11 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     cap = {(r.source, r.periode): r.capacite_kw * facteur.get(r.source, 1.0)
            for r in capacites.itertuples()}
     dem = {(r.site, r.periode): r.demande_kw for r in demande.itertuples()}
-    cout = dict(zip(sources["source"], sources["cout_dt_kwh"]))
     carburant = [r.source for r in sources.itertuples() if r.carburant == 1]
+    # Scénario S4 : prix du carburant × facteur (seules les sources à carburant sont touchées)
+    facteur_carburant = params.get("facteur_cout_carburant", 1.0)
+    cout = {r.source: r.cout_dt_kwh * (facteur_carburant if r.source in carburant else 1.0)
+            for r in sources.itertuples()}
     penalite = dict(zip(sites["site"], sites["penalite_dt_kwh"]))
     priorite = dict(zip(sites["site"], sites["priorite"]))
 
@@ -107,14 +137,14 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     delestage = pd.DataFrame([
         {"site": l, "periode": t, "kwh": e[l, t].X * DUREE_H} for l in L for t in periodes
     ])
-        # Puissance par poste : une ligne par poste et par période (0 kW si aucune source)
-    postes = sources.set_index("source")["poste"]
-    liste_postes = list(pd.read_csv(MOCKS / "m6_postes.csv")["poste"])
-    grille = pd.MultiIndex.from_product([liste_postes, periodes], names=["poste", "periode"])
-    puissance = (production.assign(poste=production["source"].map(postes))
-                 .groupby(["poste", "periode"])["kw"].sum()
-                 .reindex(grille, fill_value=0.0)
-                 .rename("kw_dispo").reset_index())
+
+    # Puissance nette du réseau à chaque période, puis répartie entre les postes
+    net = {t: sum(p[g, t].X for g in G) + dis[t].X - ch[t].X for t in periodes}
+    parts = _parts_postes(data)
+    puissance = pd.DataFrame([
+        {"poste": q, "periode": int(t), "kw_dispo": max(0.0, net[t]) * parts[q]}
+        for q in parts for t in periodes
+    ])
 
     kpis = {
         "cout_total_dt": round(m.ObjVal, 2),

@@ -21,10 +21,13 @@ from core.ui import (configurer_page, entete, kpis_solveur, ligne_kpi,  # noqa: 
                      navigation, tableaux_et_export)
 from modules.m6_energie.model import MOCKS, solve  # noqa: E402
 
+# Chaque scénario donne les paramètres passés à solve() (mêmes noms que core/scenarios.py)
 SCENARIOS = {
     "Normal (données mock)": {},
-    "Panne partielle du groupe (× 0,5)": {"groupe": 0.5},
-    "Groupe hors service (× 0)": {"groupe": 0.0},
+    "S2 — Panne de la centrale principale (réseau × 0)": {"facteur_capacite": {"reseau": 0.0}},
+    "S4 — Carburant +30 %": {"facteur_cout_carburant": 1.3},
+    "Panne partielle du groupe (× 0,5)": {"facteur_capacite": {"groupe": 0.5}},
+    "Groupe hors service (× 0)": {"facteur_capacite": {"groupe": 0.0}},
 }
 FICHIERS = ["m6_sources.csv", "m6_capacites.csv", "m6_sites.csv", "m6_demande.csv"]
 
@@ -55,7 +58,7 @@ if lancer:
     res = solve(
         {},
         {"budgets": {"B_energie": budget}},
-        {"S_max_kwh": capacite_batterie, "facteur_capacite": SCENARIOS[scenario]},
+        {"S_max_kwh": capacite_batterie, **SCENARIOS[scenario]},
     )
     res.setdefault("temps_s", time.perf_counter() - debut)
     st.session_state["m6_resultat"] = res
