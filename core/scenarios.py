@@ -45,6 +45,7 @@ CLES_SCENARIO = {"nom", "description", "params", "facteurs", "remarques"}
 INDICATEURS = [
     ("Réduction du risque (M1)", "m1", "reduction_risque_totale"),
     ("Budget utilisé (DT, M1)", "m1", "budget_utilise_dt"),
+    ("Population couverte par les capteurs (%, M2)", "m2", "taux_couverture_pop_pct"),
     ("Zones isolées (M8)", "m8", "nb_zones_isolees"),
     ("Routes coupées (M8)", "m8", "nb_routes_coupees"),
     ("Temps moyen d'accès aux abris (min, M8)", "m8", "temps_moyen_abri_min"),
@@ -54,6 +55,7 @@ INDICATEURS = [
     ("Temps de réponse moyen base→zone (min, M3)", "m3", "temps_moyen_min"),
     ("Temps de réponse maximal base→zone (min, M3)", "m3", "temps_max_min"),
     ("Vivres non livrés (t, M3)", "m3", "penurie_t"),
+    ("Écart relaxation M3 (%)", "m3", "ecart_relaxation_pct"),
     ("Interventions (M4)", "m4", "nb_interventions"),
     ("Retard total pondéré (M4)", "m4", "retard_total_pondere"),
     ("Interventions en retard (M4)", "m4", "nb_en_retard"),
@@ -63,9 +65,11 @@ INDICATEURS = [
     ("Énergie délestée (kWh, M6)", "m6", "energie_delestee_kwh"),
     ("dont critique (kWh, M6)", "m6", "energie_delestee_critique_kwh"),
     ("Coût de l'énergie (DT, M6)", "m6", "cout_total_dt"),
+    ("Distance des tournées (km, M5)", "m5", "distance_km"),
     ("Bornes installées (M7)", "m7", "nb_bornes"),
     ("Énergie non fournie aux véhicules (kWh, M7)", "m7", "energie_non_fournie_kwh"),
     ("Coût de la recharge (DT, M7)", "m7", "cout_total_dt"),
+    ("Écart relaxation M7 (%)", "m7", "ecart_relaxation_pct"),
 ]
 
 
