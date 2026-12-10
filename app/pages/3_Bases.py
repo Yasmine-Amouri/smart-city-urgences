@@ -22,6 +22,7 @@ from core.loader import LISTE_GOUVERNORATS, load_directory  # noqa: E402
 from core.maps import create_map  # noqa: E402
 from modules.m2_capteurs.model import solve as solve_m2  # noqa: E402
 from modules.m3_bases.model import PARAMS_DEFAUT, solve  # noqa: E402
+from modules.m8_evacuation.model import solve as solve_m8  # noqa: E402
 
 MOCKS = RACINE / "data" / "mocks"
 COULEURS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#9467bd", "#8c564b", "#e377c2",
@@ -55,6 +56,23 @@ def _couverture_m2(nodes_g: pd.DataFrame, b_capteurs: float):
     return res["outputs"]["couverture"]
 
 
+@st.cache_data(show_spinner="Temps de trajet sur le graphe inondé (M8)…")
+def _temps_m8(nodes_g: pd.DataFrame, facteur: float, coupees: bool,
+              sites_inondes: tuple) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Sorties `temps` et `isolees` de M8 sur le même extrait (comme « Tout résoudre »).
+
+    Crue centennale (S1) : comme data/scenarios/S1.json, seules les routes inondées
+    entre deux lieux de risque 10 sont coupées, les autres sont ralenties.
+    """
+    data_m8 = {"nodes": nodes_g, "roads": pd.read_csv(BASE / "roads.csv"),
+               "nodes_reseau": pd.read_csv(BASE / "nodes.csv")}
+    params_m8 = {"facteur_inondation": facteur, "routes_coupees": coupees,
+                 "risque_coupure": 10 if coupees else None,
+                 "sites_inondes": list(sites_inondes), "paires_plne": 0}
+    sorties = solve_m8(data_m8, {}, params_m8)["outputs"]
+    return sorties["temps"], sorties["isolees"]
+
+
 budgets_m1 = json.loads((MOCKS / "m1_budgets.json").read_text(encoding="utf-8"))
 params_mock = {**PARAMS_DEFAUT,
                **json.loads((MOCKS / "m3_params.json").read_text(encoding="utf-8"))}
@@ -66,11 +84,11 @@ with st.expander("1. Données", expanded=True):
     data = {}
     if reel:
         gouv = st.selectbox("Gouvernorat", LISTE_GOUVERNORATS,
-                            index=LISTE_GOUVERNORATS.index("Grand Tunis"))
+                            index=LISTE_GOUVERNORATS.index("Tunis"))
         nodes, data["roads"] = _donnees_reelles(gouv)
         st.caption("Zones et sites filtrés par `core.loader` (40 zones, 8 sites). Temps de trajet "
-                   "provisoires calculés sur tout le réseau routier en attendant M8 ; couverture "
-                   "des capteurs calculée par M2 sur le même extrait.")
+                   "et zones isolées calculés par M8 sur le graphe routier inondé ; couverture "
+                   "des capteurs calculée par M2 sur le même extrait (comme « Tout résoudre »).")
         upstream = {}
         try:
             upstream["couverture"] = _couverture_m2(nodes, float(budgets_m1["B_capteurs"]))
@@ -106,10 +124,11 @@ with st.sidebar:
     isolees_plus = st.multiselect("Zones isolées supplémentaires", zones_ids)
     epsilon = st.number_input("ε (DT / minute)", 0.0, 1000.0, float(params_mock["epsilon"]))
     if reel:
-        st.subheader("Inondation (temps provisoires)")
-        facteur = st.slider("Ralentissement des routes inondées (×)", 1.0, 5.0,
-                            float(PARAMS_DEFAUT["facteur_inondation"]), 0.1)
-        coupees = st.checkbox("Routes inondées coupées (crue centennale, S1)", False)
+        st.subheader("Inondation (M8)")
+        coupees = st.checkbox("Crue centennale (S1) : routes inondées entre lieux de "
+                              "risque 10 coupées", False)
+        facteur = st.slider("Ralentissement des autres routes inondées (×)", 1.0, 5.0,
+                            2.0 if coupees else float(PARAMS_DEFAUT["facteur_inondation"]), 0.1)
     st.subheader("Réseau radio")
     options_centre = zones_nodes["node"].tolist()
     defaut_centre = params_mock["centre_node"] if not reel else options_centre[0]
@@ -127,6 +146,11 @@ params = {**params_mock, "T_max_min": t_max, "seuil_risque_eleve": seuil,
           "cout_radio_km": cout_km, "cout_relais_dt": relais}
 if reel:
     params.update({"facteur_inondation": facteur, "routes_coupees": coupees})
+    try:
+        upstream["temps"], upstream["isolees"] = _temps_m8(nodes, facteur, coupees,
+                                                           tuple(sorted(interdits)))
+    except Exception as e:  # M8 indisponible : M3 calcule des temps provisoires (temps.py)
+        st.warning(f"M8 non exécuté ({e}) : temps de trajet provisoires (networkx).")
 if isolees_plus:
     deja = set(upstream["isolees"]["zone"]) if "isolees" in upstream else set()
     upstream["isolees"] = pd.DataFrame({"zone": sorted(deja | set(isolees_plus))})
