@@ -12,7 +12,7 @@ from modules.m3_bases.temps import temps_provisoires
 from modules.m8_evacuation.bfs import bfs
 from modules.m8_evacuation.dijkstra import dijkstra, reconstruire_chemin
 from modules.m8_evacuation.graphe import construire_graphe, inverser
-from modules.m8_evacuation.model import solve
+from modules.m8_evacuation.model import abris_par_type, solve
 
 MOCKS = Path(__file__).resolve().parents[1] / "data" / "mocks"
 
@@ -160,3 +160,153 @@ def test_chaine_complete_avec_m8(tunis):
     assert res["m8"]["status"] == "optimal"
     assert res["m3"]["kpis"]["source_temps"] == "M8"
     assert res["m5"]["status"] in {"optimal", "time_limit"}, res["m5"]["erreur"]
+
+
+# --------------------------------------------------------------------------- #
+# Crue centennale : couper seulement les routes très exposées (risque_coupure)
+# --------------------------------------------------------------------------- #
+from modules.m8_evacuation.graphe import routes_a_couper  # noqa: E402
+
+
+def test_risque_coupure_coupe_seulement_si_les_deux_bouts_sont_exposes():
+    routes = _routes_exemple()
+    routes.loc[len(routes)] = ["A", "D", 9.0, 9.0, 1, 1]  # 2e route inondée : A-D
+    risque = {"A": 10, "B": 10, "C": 6, "D": 10, "E": 6}
+    masque = routes_a_couper(routes, risque=risque, risque_coupure=10)
+    # B-D (10 et 10) et A-D (10 et 10) sont inondées et exposées : coupées
+    assert masque.tolist() == [False, False, False, True, False, False, True]
+    # Seuil 11 : rien n'est coupé, les routes inondées sont seulement ralenties
+    assert not routes_a_couper(routes, risque=risque, risque_coupure=11).any()
+    g = construire_graphe(routes, facteur_inondation=2.0, risque=risque, risque_coupure=10)
+    assert "D" not in g["B"] and "D" not in g["A"]
+    # risque_coupure prime sur routes_coupees ; sans lui, routes_coupees coupe tout
+    assert routes_a_couper(routes, True, risque, 11).sum() == 0
+    assert routes_a_couper(routes, True).sum() == 2
+
+
+def test_par_defaut_rien_ne_change():
+    routes = _routes_exemple()
+    assert not routes_a_couper(routes).any()
+    assert construire_graphe(routes) == construire_graphe(routes, risque={"A": 10},
+                                                          risque_coupure=None)
+
+
+def test_s1_propose_sur_tunis(tunis):
+    res = solve(tunis, {}, {"risque_coupure": 10, "facteur_inondation": 2.0, "paires_plne": 0})
+    k = res["kpis"]
+    assert k["nb_routes_coupees"] == 484
+    assert k["nb_zones_isolees"] == 12
+    # plus dur que S0 sans vider la ville (l'ancienne version isole 35 zones sur 40)
+    s0 = solve(tunis, {}, {"paires_plne": 0})["kpis"]
+    tout = solve(tunis, {}, {"routes_coupees": True, "paires_plne": 0})["kpis"]
+    assert s0["nb_zones_isolees"] < k["nb_zones_isolees"] < tout["nb_zones_isolees"]
+    assert k["temps_moyen_min"] > s0["temps_moyen_min"]
+
+
+def test_sans_nodes_reseau_m8_tourne_quand_meme(tunis):
+    """Sans data['nodes_reseau'], le risque est lu dans data['nodes'] (moins de routes coupées)."""
+    data = {"nodes": tunis["nodes"], "roads": tunis["roads"]}
+    res = solve(data, {}, {"risque_coupure": 10, "paires_plne": 0})
+    assert res["status"] == "optimal"
+    assert res["kpis"]["nb_routes_coupees"] <= 484
+
+
+# --------------------------------------------------------------------------- #
+# Évacuation : chaque zone vers l'abri (site) le plus proche
+# --------------------------------------------------------------------------- #
+def test_abri_le_plus_proche_exemple():
+    # Sur l'exemple : B et D deviennent des sites (abris). Depuis C : B = 2, D = 7 → B.
+    nodes = _noeuds_exemple()
+    nodes.loc[nodes["node"].isin(["B", "D"]), "type"] = "site"
+    nodes["site"] = nodes["node"].map({"B": "SB", "D": "SD"})
+    res = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                {"facteur_inondation": 1.0, "paires_plne": 0})
+    abris = res["tables"]["abris"].set_index("node")
+    assert abris.at["C", "abri"] == "SB" and abris.at["C", "temps_min"] == 2
+    assert abris.at["A", "abri"] == "SB" and abris.at["A", "chemin"] == "A>C>B"
+    assert pd.isna(abris.at["E", "abri"])  # E ne peut aller nulle part (sens unique)
+    assert res["kpis"]["nb_zones_sans_abri"] == 1
+    # Avec un seul abri autorisé (SD), A doit y aller
+    seul = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                 {"facteur_inondation": 1.0, "paires_plne": 0, "abris": ["SD"]})
+    assert seul["tables"]["abris"].set_index("node").at["A", "abri"] == "SD"
+
+
+def test_abris_tunis_s0_et_s1(tunis):
+    s0 = solve(tunis, {}, {"paires_plne": 0})
+    s1 = solve(tunis, {}, {"risque_coupure": 10, "facteur_inondation": 2.0, "paires_plne": 0})
+    assert s0["kpis"]["nb_zones_sans_abri"] == 0
+    # en S1, les zones isolées sont exactement celles sans abri
+    assert s1["kpis"]["nb_zones_sans_abri"] == s1["kpis"]["nb_zones_isolees"] == 12
+    assert s1["kpis"]["temps_moyen_abri_min"] > s0["kpis"]["temps_moyen_abri_min"]
+    # l'abri choisi est bien le plus rapide parmi les sites qui peuvent accueillir
+    t = s0["outputs"]["temps"]
+    sites_tunis = tunis["nodes"][tunis["nodes"]["type"] == "site"]
+    sites = set(sites_tunis.loc[sites_tunis["site"].isin(abris_par_type(sites_tunis)), "node"])
+    for ligne in s0["tables"]["abris"].head(10).itertuples(index=False):
+        depuis = t[(t["origine"] == ligne.node) & t["destination"].isin(sites)]
+        assert ligne.temps_min == pytest.approx(depuis["temps_min"].min())
+
+
+def test_abris_par_type():
+    sites = pd.DataFrame({"site": ["S1", "S2", "S3", "S4", "S5", "S6"],
+                          "nom": ["Hôpital Charles Nicolle", "Cabinet dentaire Dr X",
+                                  "Protection Civile Bizerte", "Pharmacie de nuit",
+                                  "Ordre des Médecins Dentistes", "الحماية المدنية"]})
+    assert abris_par_type(sites) == ["S1", "S3", "S6"]
+    # aucun nom reconnu (ville fictive) : tous les sites servent d'abri
+    stations = pd.DataFrame({"site": ["S01", "S02"], "nom": ["Station Lac", "Station Kram"]})
+    assert abris_par_type(stations) == ["S01", "S02"]
+
+
+def test_abris_tunis_sans_cabinet_dentaire(tunis):
+    par_defaut = solve(tunis, {}, {"paires_plne": 0})["tables"]["abris"]
+    tous = solve(tunis, {}, {"paires_plne": 0, "abris": "tous"})["tables"]["abris"]
+    assert "S0215" not in set(par_defaut["abri"])  # Ordre des Médecins Dentistes
+    assert "S0215" in set(tous["abri"])
+
+
+# --------------------------------------------------------------------------- #
+# Scénario S5 : un site inondé ne sert plus d'abri
+# --------------------------------------------------------------------------- #
+def test_site_inonde_retire_des_abris_exemple():
+    # Sans SB, A et C doivent aller jusqu'à SD. B reste un carrefour : C>B>D = 7.
+    nodes = _noeuds_exemple()
+    nodes.loc[nodes["node"].isin(["B", "D"]), "type"] = "site"
+    nodes["site"] = nodes["node"].map({"B": "SB", "D": "SD"})
+    res = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                {"facteur_inondation": 1.0, "paires_plne": 0, "sites_inondes": ["SB"]})
+    abris = res["tables"]["abris"].set_index("node")
+    assert set(abris["abri"].dropna()) == {"SD"}
+    assert abris.at["C", "temps_min"] == 7 and abris.at["C", "chemin"] == "C>B>D"
+    assert res["kpis"]["sites_inondes"] == "SB"
+    # un site inondé reste exclu même s'il est dans la liste des abris choisis
+    seul = solve({"nodes": nodes, "roads": _routes_exemple()}, {},
+                 {"facteur_inondation": 1.0, "paires_plne": 0,
+                  "abris": ["SB"], "sites_inondes": ["SB"]})
+    assert seul["tables"]["abris"]["abri"].isna().all()
+
+
+def test_site_inonde_tunis_s5(tunis):
+    s0 = solve(tunis, {}, {"paires_plne": 0})
+    s5 = solve(tunis, {}, {"paires_plne": 0, "sites_inondes": ["S0051", "S9999"]})
+    une_seule = solve(tunis, {}, {"paires_plne": 0, "sites_inondes": "S0051"})
+    assert une_seule["kpis"]["sites_inondes"] == "S0051"
+    assert "S0051" in set(s0["tables"]["abris"]["abri"])  # Charles Nicolle, abri en S0
+    assert "S0051" not in set(s5["tables"]["abris"]["abri"])
+    assert s5["kpis"]["sites_inondes"] == "S0051"  # S9999 n'est pas dans Tunis : ignoré
+    assert s5["kpis"]["nb_zones_sans_abri"] == 0
+    assert s5["kpis"]["temps_moyen_abri_min"] >= s0["kpis"]["temps_moyen_abri_min"]
+    # les temps de trajet ne changent pas : le site reste un carrefour du réseau
+    pd.testing.assert_frame_equal(s0["outputs"]["temps"], s5["outputs"]["temps"])
+
+
+def test_s5_chaine_m3_et_m8_coherents(tunis):
+    s5 = run_pipeline(tunis, {"m3": {"sites_interdits": ["S0051"]},
+                              "m8": {"sites_inondes": ["S0051"]}})
+    assert "S0051" not in set(s5["m3"]["outputs"]["bases"]["base"])
+    assert "S0051" not in set(s5["m8"]["tables"]["abris"]["abri"])
+    # S5 tel que le plan le décrit (seulement M3) : le pipeline l'applique aussi à M8
+    s5_m3 = run_pipeline(tunis, {"m3": {"sites_interdits": ["S0051"]}})
+    assert "S0051" not in set(s5_m3["m8"]["tables"]["abris"]["abri"])
+    assert s5_m3["m8"]["kpis"]["sites_inondes"] == "S0051"

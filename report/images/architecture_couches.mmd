@@ -1,0 +1,16 @@
+graph TB
+    subgraph IHM["IHM Streamlit (app/)"]
+        H[Accueil] --- P[Une page par module + Scénarios + Tableau de bord]
+    end
+    subgraph CORE["Cœur (core/)"]
+        PI[pipeline.py<br/>enchaîne les modules] --- C[contracts.py<br/>formats échangés]
+        L[loader.py<br/>lecture des données] --- M[maps.py<br/>cartes Folium]
+    end
+    subgraph MOD["Modèles (modules/)"]
+        M1[M1] --- M8[M8] --- M2[M2] --- M3[M3]
+        M4[M4] --- M6[M6] --- M5[M5] --- M7[M7]
+    end
+    D[(data/<br/>CSV, JSON)] --> L
+    P --> PI
+    PI --> MOD
+    MOD -. vérifiées par .-> C

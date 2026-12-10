@@ -22,12 +22,6 @@ python -m streamlit run app/Home.py
 Sous Windows, créez l’environnement avec `py -3.11 -m venv .venv`, puis
 utilisez `.\.venv\Scripts\python.exe` pour les commandes Python du bloc.
 
-<<<<<<< HEAD
-Sur l’accueil Streamlit, ouvrez **M5 — Calculer une tournée de ravitaillement**.
-Le cas fictif par défaut livre **29,0 t** depuis S02 sur **58,5 km**, pour
-**70,2 kWh** avec le camion et le taux de consommation du test.
-Pour exécuter uniquement les tests de M5, lancez `python -m pytest -q tests/test_m5_model.py`.
-=======
 ### Démonstration M5
 
 Sur l’accueil Streamlit, ouvrez **M5 · Tournées de ravitaillement**.
@@ -81,7 +75,6 @@ ensuite **M7 · Bornes de recharge** : sur la ville fictive, la page ouvre 3 sta
 Pour exécuter uniquement les tests de M7, lancez `python -m pytest -q tests/test_m7_model.py`.
 
 La page **M1 — Budget** est accessible dans le menu latéral sous **Budget**.
->>>>>>> 254d046 (scenarios +report)
 
 ## Vérification Gurobi
 
@@ -113,8 +106,11 @@ licences Named-User et WLS ont des modalités de connexion différentes.
 | --- | --- |
 | [`data/mocks/`](data/mocks/) | CSV et JSON de la ville fictive, utilisés par les tests et la page M5. Les nœuds donnent les identifiants et coordonnées. Les routes donnent les distances en km, les temps en minutes et les indicateurs de sens et d’inondation. |
 | [`data/base/`](data/base/) | CSV du réseau tunisien. Le chargeur peut sélectionner un gouvernorat avec jusqu’à 40 zones et 8 sites candidats. |
+| [`data/synthetic/`](data/synthetic/) | Portefeuille M1 synthétique couvrant les zones réelles de `data/base/nodes.csv` ; coûts, scores d’impact et budgets sont des hypothèses de démonstration. |
 | [`core/contracts.py`](core/contracts.py) | Colonnes et unités des tables échangées entre modules. |
+| [`core/maps.py`](core/maps.py) | Fonction partagée `create_map()` pour afficher les zones, sites et résultats géographiques des modules dans une carte Folium. |
 | [`report/`](report/) | Formulations, hypothèses et résultats par module. |
+| [`core/ui.py`](core/ui.py) | Mise en page commune des pages Streamlit : en-tête, KPI, import de fichier, export, navigation. |
 
 ## Format des fichiers
 
@@ -151,9 +147,11 @@ projet afin de maximiser la réduction estimée du risque d'inondation, tout en 
 le budget disponible, les bornes par catégorie et les montants minimums destinés aux
 zones à risque élevé.
 
-Les données fournies actuellement sont des **mocks provisoires inventés pour tester le
-format et le solveur**. Elles ne proviennent ni du PDF ni d'une estimation validée par
-l'équipe.
+La page et le pipeline M1 utilisent un **portefeuille synthétique** couvrant les zones
+locales de `data/base/nodes.csv`. Les identifiants, noms, populations et risques des zones
+viennent de ce fichier ; les projets, coûts, scores d'impact et paramètres budgétaires
+sont des hypothèses reproductibles, pas des montants officiels. Le petit portefeuille
+`data/mocks/` reste réservé aux tests.
 
 ## Fichiers M1
 
@@ -161,10 +159,13 @@ l'équipe.
 |---|---|
 | `modules/m1_budget/model.py` | Formule et résout le programme linéaire avec Gurobi. |
 | `modules/m1_budget/__init__.py` | Fichier d'initialisation du paquet M1 ; il est actuellement vide. |
-| `app/pages/1_Budget.py` | Page Streamlit : paramètres, curseur de budget, lancement du solveur, tableaux et graphiques. |
+| `app/pages/1_Budget.py` | Page Streamlit M1 : choix du gouvernorat, sélection des 40 zones prioritaires, budget, résolution et résultats. Elle utilise le portefeuille synthétique décrit ci-dessous. |
+| `core/maps.py` | Fournit `create_map()` aux pages qui affichent des résultats géographiques, notamment les pages Capteurs et Bases. La page Budget ne l'utilise pas : elle présente l'allocation sous forme de KPI, tableaux et graphiques. |
 | `core/contracts.py` | Définit et vérifie le format des sorties M1 attendues par les autres modules. |
-| `data/mocks/m1_projets.csv` | Entrée : projets, catégorie, zone, coût total et score de réduction du risque. |
-| `data/mocks/m1_budget.json` | Entrée : budget total, bornes budgétaires par catégorie et planchers par zone. |
+| `data/synthetic/m1_projets.csv` | Entrée régionale générée : cinq projets synthétiques par zone réelle, un par catégorie M1. |
+| `data/synthetic/m1_budget.json` | Hypothèses de démonstration : budget total, bornes par catégorie et seuil/plancher des zones prioritaires. |
+| `scripts/generate_m1_synthetic.py` | Génère de façon déterministe le portefeuille à partir des zones de `data/base/nodes.csv` ; commande : `python scripts/generate_m1_synthetic.py`. |
+| `data/mocks/m1_projets.csv`, `data/mocks/m1_budget.json` | Petit cas fictif conservé pour les tests du solveur. |
 | `data/mocks/m1_allocation.csv` | Mock de sortie : fraction financée et montant alloué à chaque projet. |
 | `data/mocks/m1_budgets.json` | Mock de sortie : budgets transmis aux modules aval. |
 | `tests/test_m1_model.py` | Teste le solveur M1 sur les fichiers d'entrée et les contraintes du modèle. |
@@ -173,6 +174,14 @@ l'équipe.
 `m1_projets.csv` est une entrée du solveur. `m1_allocation.csv` est un exemple de
 résultat. Le solveur calcule lui-même les fractions et montants à partir des entrées ; il
 ne lit pas le CSV de sortie mock.
+
+Le portefeuille synthétique contient actuellement 11 490 lignes : cinq catégories
+pour chacune des 2 298 zones locales. La page M1 et le pipeline filtrent ces projets sur
+les mêmes zones que `load_directory(..., gouvernorat=...)` (jusqu'à 40 zones par exécution).
+Les coûts sont déterministes et dépendent de la catégorie, de la population et du risque.
+Le score est un point d'impact synthétique proportionnel à `population × risque` et à un
+coefficient propre à la catégorie ; il ne représente pas un pourcentage mesuré de réduction.
+Les planchers de 5 000 DT s'appliquent aux zones sélectionnées de risque 9 ou 10.
 
 ## Données de démonstration
 
@@ -1152,6 +1161,7 @@ la trace à la main du rapport, les routes coupées et ralenties, les zones isol
 une route à sens unique, l'égalité PLNE = Dijkstra et la relaxation entière, le contrat
 de sortie, les abris (le plus proche, choix par type, site inondé), la cohérence de S5
 entre M3 et M8, l'import de fichiers (CSV, Excel, JSON, erreurs expliquées), et la page Streamlit (`AppTest`), y compris le démarrage sur le scénario lancé depuis l'accueil.
+
 
 
 

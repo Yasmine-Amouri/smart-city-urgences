@@ -8,10 +8,12 @@ nœuds (data/base/nodes.csv complet) et le réseau routier pour le dessiner.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Union
 
 import folium
 import pandas as pd
+
+from modules.m8_evacuation.graphe import routes_a_couper
 
 # Mêmes couleurs que le thème sombre (.streamlit/config.toml)
 COULEUR_FOND = "#0d1c24"
@@ -23,6 +25,7 @@ COULEUR_EAU = "#3fa9d4"     # route inondée ralentie
 COULEUR_COUPEE = "#e08a4a"  # route inondée coupée (le rouge est réservé aux zones isolées)
 COULEUR_ROUTE = "#5d7480"
 COULEUR_SITE = "#e4edef"
+COULEUR_ABRI = "#e6c14f"    # évacuation zone -> abri le plus proche
 MARGE_DEG = 0.05  # routes dessinées autour de la sélection (~5 km)
 
 # Fond gris foncé sans clé d'API (CartoDB en demande une) : les données ressortent.
@@ -49,9 +52,11 @@ def _statut(ligne) -> str:
 
 
 def carte_evacuation(pos: dict, selection: pd.DataFrame, roads: pd.DataFrame,
-                     accessibilite: pd.DataFrame, centre: str, routes_coupees: bool,
+                     accessibilite: pd.DataFrame, centre: str,
+                     routes_coupees: Union[bool, pd.Series],
                      chemin_apres: Optional[list] = None, chemin_avant: Optional[list] = None,
-                     afficher_routes: bool = True) -> folium.Map:
+                     afficher_routes: bool = True,
+                     chemins_abris: Optional[list] = None) -> folium.Map:
     """Carte du réseau inondé.
 
     Args:
@@ -60,8 +65,11 @@ def carte_evacuation(pos: dict, selection: pd.DataFrame, roads: pd.DataFrame,
         roads: réseau routier complet.
         accessibilite: table "accessibilite" de M8 (zone, node, isolee, …).
         centre: nœud du centre de commandement.
-        routes_coupees: True => routes inondées dessinées comme coupées.
+        routes_coupees: True => toutes les routes inondées dessinées comme coupées ;
+            ou un masque booléen aligné sur roads (graphe.routes_a_couper), pour
+            montrer à la fois des routes coupées et des routes ralenties.
         chemin_apres / chemin_avant: listes de nœuds du trajet choisi.
+        chemins_abris: listes de nœuds, une par zone, vers son abri le plus proche.
     """
     lats = [pos[n][0] for n in selection["node"] if n in pos]
     lons = [pos[n][1] for n in selection["node"] if n in pos]
@@ -75,28 +83,45 @@ def carte_evacuation(pos: dict, selection: pd.DataFrame, roads: pd.DataFrame,
     # ---- Routes autour de la sélection --------------------------------------
     if afficher_routes:
         normales = folium.FeatureGroup(name="Routes", show=True)
-        inondees = folium.FeatureGroup(
-            name="Routes inondées (coupées)" if routes_coupees else "Routes inondées (ralenties)",
-            show=True)
+        ralenties = folium.FeatureGroup(name="Routes inondées ralenties", show=True)
+        coupees = folium.FeatureGroup(name="Routes inondées coupées", show=True)
+        if isinstance(routes_coupees, pd.Series):
+            masque = routes_coupees.reindex(roads.index, fill_value=False).to_numpy()
+        else:
+            masque = routes_a_couper(roads, bool(routes_coupees)).to_numpy()
 
         def dedans(p):
             return (lat0 - MARGE_DEG < p[0] < lat1 + MARGE_DEG
                     and lon0 - MARGE_DEG < p[1] < lon1 + MARGE_DEG)
 
         a_inondee = "inondee" in roads.columns
-        for r in roads.itertuples(index=False):
+        for r, coupee in zip(roads.itertuples(index=False), masque):
             a, b = pos.get(r.origine), pos.get(r.destination)
             if a is None or b is None or not (dedans(a) or dedans(b)):
                 continue
-            if a_inondee and int(r.inondee or 0) == 1:
-                style = dict(color=COULEUR_COUPEE, weight=2, dash_array="5") if routes_coupees \
-                    else dict(color=COULEUR_EAU, weight=2.5)
-                folium.PolyLine([a, b], tooltip=f"{r.origine} — {r.destination} (inondée)",
-                                **style).add_to(inondees)
+            if coupee:
+                folium.PolyLine([a, b], color=COULEUR_COUPEE, weight=2, dash_array="5",
+                                tooltip=f"{r.origine} — {r.destination} (inondée, coupée)"
+                                ).add_to(coupees)
+            elif a_inondee and int(r.inondee or 0) == 1:
+                folium.PolyLine([a, b], color=COULEUR_EAU, weight=2.5,
+                                tooltip=f"{r.origine} — {r.destination} (inondée, ralentie)"
+                                ).add_to(ralenties)
             else:
                 folium.PolyLine([a, b], color=COULEUR_ROUTE, weight=1, opacity=0.7).add_to(normales)
         normales.add_to(carte)
-        inondees.add_to(carte)
+        ralenties.add_to(carte)
+        coupees.add_to(carte)
+
+    # ---- Évacuation de chaque zone vers son abri ------------------------------
+    if chemins_abris:
+        groupe = folium.FeatureGroup(name="Évacuation vers les abris", show=True)
+        for chemin in chemins_abris:
+            points = [pos[n] for n in chemin if n in pos]
+            if len(points) > 1:
+                folium.PolyLine(points, color=COULEUR_ABRI, weight=3, opacity=0.85,
+                                tooltip=f"{chemin[0]} → abri {chemin[-1]}").add_to(groupe)
+        groupe.add_to(carte)
 
     # ---- Trajet choisi -------------------------------------------------------
     for chemin, nom, couleur, style in [

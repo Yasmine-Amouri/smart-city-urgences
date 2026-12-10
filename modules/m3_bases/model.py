@@ -144,6 +144,8 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     Returns:
         dict {status, objective, tables, kpis, outputs} ; outputs respecte
         core/contracts.py (bases, affectation, liaisons_radio).
+        Si les vivres sont calculés, tables["approvisionnement_exact"] contient
+        les quantités du solveur destinées au mode flotte de M5.
     """
     p = {**PARAMS_DEFAUT, **(params or {})}
     t0 = time.perf_counter()
@@ -333,11 +335,16 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         })
     df_detail = pd.DataFrame(lignes)
 
-    df_vivres = pd.DataFrame(
-        [{"zone": i, "base": j, "tonnes": round(w[i, j].X, 3)}
-         for i, j in flux if w[i, j].X > 1e-6],
-        columns=["zone", "base", "tonnes"],
-    )
+    lots_vivres = []
+    for i, j in flux:
+        tonnes = w[i, j].X
+        if tonnes > 0:
+            lots_vivres.append((i, j, tonnes))
+    df_lots = pd.DataFrame(lots_vivres, columns=["zone", "base", "tonnes"])
+    # Une base fermée ne peut pas livrer, même en cas de résidu numérique du solveur.
+    df_vivres_exact = df_lots.loc[df_lots["base"].isin(bases)].reset_index(drop=True)
+    df_vivres = df_lots.loc[df_lots["tonnes"].gt(1e-6)].reset_index(drop=True)
+    df_vivres["tonnes"] = df_vivres["tonnes"].map(lambda tonnes: round(tonnes, 3))
     charge = df_vivres.groupby("base")["tonnes"].sum() if len(df_vivres) else pd.Series(dtype=float)
 
     df_sites_tab = pd.DataFrame([{
@@ -392,6 +399,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
             "affectation": df_detail,
             "sites": df_sites_tab,
             "approvisionnement": df_vivres,
+            **({"approvisionnement_exact": df_vivres_exact} if avec_vivres else {}),
             "liaisons_radio": radio["liaisons"],
             "aretes_candidates": radio["aretes"],
             "trace_kruskal": radio["trace"],

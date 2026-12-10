@@ -17,8 +17,9 @@ Règles :
 - Un module vide, ou qui plante, ne bloque pas la chaîne : son statut devient
   "non_implemente" ou "erreur" (avec le message), et les modules suivants
   tournent sans ses sorties.
-- Pas de mocks ici : ceux de data/mocks/ utilisent les identifiants de la
-  petite ville fictive (N01, Z01), qui n'existent pas dans data/base/.
+- Par défaut, le pipeline charge le réseau géographique réel et le portefeuille
+  synthétique M1 filtré sur les zones sélectionnées. Pour tester la ville fictive,
+  fournir un ensemble cohérent de tables via data.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from core.loader import load_directory
 RACINE = Path(__file__).resolve().parents[1]
 BASE = RACINE / "data" / "base"
 MOCKS = RACINE / "data" / "mocks"
+SYNTHETIC = RACINE / "data" / "synthetic"
 
 ORDRE = ["m1", "m8", "m2", "m3", "m4", "m6", "m5", "m7"]
 
@@ -69,20 +71,27 @@ def charger_donnees(gouvernorat: str = "Tunis") -> dict:
     - nodes   : zones et sites du gouvernorat (filtre de core/loader.py).
     - roads   : réseau routier COMPLET. Le filtrer par gouvernorat découpe le
                 graphe (voir modules/m3_bases/temps.py).
-    - projets : projets de préparation de M1 (pas encore d'équivalent dans
-                data/base/, donc pris dans data/mocks/).
+    - projets : portefeuille M1 synthétique associé aux mêmes zones retenues
+                par le chargeur régional.
+    - nodes_reseau : TOUS les nœuds du réseau (M8 lit leur risque pour décider
+                quelles routes inondées couper, voir risque_coupure).
     """
+    nodes = load_directory(BASE, gouvernorat=gouvernorat)["nodes"]
+    projets = pd.read_csv(SYNTHETIC / "m1_projets.csv")
+    zones = set(nodes.loc[nodes["type"] == "zone", "zone"].dropna().astype(str))
+    projets = projets.loc[projets["zone"].astype(str).isin(zones)].copy()
     return {
-        "nodes": load_directory(BASE, gouvernorat=gouvernorat)["nodes"],
+        "nodes": nodes,
         "roads": pd.read_csv(BASE / "roads.csv"),
-        "projets": pd.read_csv(MOCKS / "m1_projets.csv"),
+        "projets": projets,
+        "nodes_reseau": pd.read_csv(BASE / "nodes.csv"),
     }
 
 
 def params_par_defaut() -> dict:
     """Paramètres de chaque module. Un scénario n'écrase que ce qu'il précise."""
     return {
-        "m1": _json(MOCKS / "m1_budget.json"),
+        "m1": _json(SYNTHETIC / "m1_budget.json"),
         "m8": {},
         "m2": _json(MOCKS / "m2_params.json"),
         # 30 min sur les données réelles, comme la page Bases (15 min = ville fictive).
@@ -95,27 +104,57 @@ def params_par_defaut() -> dict:
     }
 
 
-def _fusionner_params(params: Optional[dict]) -> dict:
+def fusionner_params(params: Optional[dict]) -> dict:
+    """Paramètres d'un scénario complétés par les défauts, plus les règles de cohérence.
+
+    Règle S5 (base de secours inondée) : un site interdit dans M3 est inondé,
+    donc M8 ne doit plus y envoyer d'évacués. Si le scénario ne précise pas
+    m8.sites_inondes, on y recopie m3.sites_interdits. Un scénario n'a ainsi
+    qu'à écrire {"m3": {"sites_interdits": ["S0051"]}}.
+
+    Utilisée par run_pipeline et par la page 8 (pour démarrer sur les mêmes
+    paramètres que la chaîne lancée depuis l'accueil).
+    """
+    params = params or {}
     p = params_par_defaut()
-    for module, valeurs in (params or {}).items():
+    for module, valeurs in params.items():
         p[module] = {**p.get(module, {}), **valeurs}
+    interdits = p.get("m3", {}).get("sites_interdits")
+    if interdits and "sites_inondes" not in params.get("m8", {}):
+        p["m8"] = {**p.get("m8", {}), "sites_inondes": list(interdits)}
     return p
+
+
+_fusionner_params = fusionner_params  # ancien nom, gardé pour compatibilité
 
 
 # --------------------------------------------------------------------------- #
 # Préparations propres à un module
 # --------------------------------------------------------------------------- #
-def _preparer_m5(data: dict, upstream: dict, params: dict) -> tuple[dict, dict]:
-    """M5 a besoin de distances, d'une base et d'une liste de points.
+def _preparer_m5(
+    data: dict, upstream: dict, params: dict, resultats: dict
+) -> tuple[dict, dict]:
+    """Passe les kilomètres de M8 et prépare les livraisons de M5.
 
-    Provisoire, en attendant la version à plusieurs véhicules : la base est la
-    première base ouverte par M3, et les points sont les zones que M3 lui
-    affecte, des plus petites demandes aux plus grandes, tant que la capacité
-    du véhicule le permet (10 points au plus).
+    Avec une flotte explicite, chaque lot de vivres vient du calcul de M3.
+    Pour la démonstration à un camion, une base et au plus dix points sont
+    choisis parmi les affectations de M3 si l'appelant ne les fournit pas.
     """
     temps = upstream.get("temps")
-    if temps is None or "distance_km" not in temps.columns:
+    colonnes = ["origine", "destination", "distance_km"]
+    if not isinstance(temps, pd.DataFrame) or not set(colonnes).issubset(temps.columns):
         raise ValueError("M5 : il faut les distances de M8 (sortie temps, colonne distance_km).")
+    donnees_m5 = {**data, "distances": temps[colonnes]}
+    if "flotte" in data:
+        lots = resultats.get("m3", {}).get("tables", {}).get("approvisionnement_exact")
+        if not isinstance(lots, pd.DataFrame):
+            raise ValueError(
+                "M5 : il faut les quantités d'approvisionnement calculées par M3. "
+                "Vérifiez le résultat de M3 et les colonnes demande_vivres_t et capacite_base."
+            )
+        donnees_m5["approvisionnement"] = lots
+        return donnees_m5, params
+
     bases, affectation = upstream.get("bases"), upstream.get("affectation")
     if bases is None or affectation is None or bases.empty:
         raise ValueError("M5 : il faut les bases ouvertes et l'affectation de M3.")
@@ -145,10 +184,21 @@ def _preparer_m5(data: dict, upstream: dict, params: dict) -> tuple[dict, dict]:
                              f"la capacité du véhicule ({p['capacite_t']} t).")
         p["points"] = points
 
-    return {**data, "distances": temps[["origine", "destination", "distance_km"]]}, p
+    return donnees_m5, p
 
 
-PREPARATIONS = {"m5": _preparer_m5}
+def _preparer_m7(
+    data: dict, _upstream: dict, params: dict, _resultats: dict
+) -> tuple[dict, dict]:
+    """Passe la flotte de secours à M7. Les camions viennent de la sortie conso de M5."""
+    donnees_m7 = dict(data)
+    donnees_m7.pop("flotte", None)
+    if "flotte_secours" in donnees_m7:
+        donnees_m7["flotte"] = donnees_m7.pop("flotte_secours")
+    return donnees_m7, params
+
+
+PREPARATIONS = {"m5": _preparer_m5, "m7": _preparer_m7}
 
 
 # --------------------------------------------------------------------------- #
@@ -171,17 +221,20 @@ def _echec(statut: str, message: str, debut: float) -> dict:
             "temps_s": round(time.perf_counter() - debut, 3), "erreur": message}
 
 
-def _executer(module: str, solve: Solveur, data: dict, upstream: dict, params: dict) -> dict:
+def _executer(
+    module: str, solve: Solveur, data: dict, upstream: dict, params: dict, resultats: dict
+) -> dict:
     debut = time.perf_counter()
     if solve is None:
-        return _echec("non_implemente", f"{module} : model.py ne définit pas encore solve().", debut)
+        return _echec("non_implemente", f"{module} : model.py ne définit pas encore solve().",
+                      debut)
     if isinstance(solve, Exception):
         return _echec("erreur", f"{module} : import impossible ({type(solve).__name__}: {solve})",
                       debut)
     try:
         d, p = data, params
         if module in PREPARATIONS:
-            d, p = PREPARATIONS[module](data, upstream, params)
+            d, p = PREPARATIONS[module](data, upstream, params, resultats)
         resultat = dict(solve(d, dict(upstream), p))
     except Exception as erreur:
         return _echec("erreur", f"{type(erreur).__name__}: {erreur}", debut)
@@ -197,6 +250,11 @@ def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
 
     Args:
         data: tables communes ; chargées avec charger_donnees(gouvernorat) si absent.
+              Ajouter une table "flotte" (vehicule, base, capacite_t, kwh_par_km)
+              pour activer les tournées à plusieurs camions dans M5. La table
+              optionnelle "flotte_secours" remplace les données de m7_flotte.csv
+              pour M7 (type, nb_par_base, besoin_kwh, puissance_max_kw,
+              periode_debut, periode_limite).
         params: {"m3": {"T_max_min": 20}, ...} ; complète params_par_defaut().
         gouvernorat: utilisé seulement si data n'est pas fourni.
         solveurs: pour les tests, remplace les vraies fonctions solve.
@@ -205,13 +263,22 @@ def run_pipeline(data: Optional[dict] = None, params: Optional[dict] = None,
     "temps_s" (durée en secondes) et "erreur" (message, ou None).
     """
     data = charger_donnees(gouvernorat) if data is None else data
-    p = _fusionner_params(params)
+    p = fusionner_params(params)
+    if not p["m1"].get("zones_risque_eleve") and "nodes" in data:
+        zones = data["nodes"]
+        prioritaires = zones.loc[
+            (zones["type"] == "zone")
+            & (pd.to_numeric(zones["risque"], errors="coerce")
+               >= p["m1"].get("seuil_risque_eleve", 9)),
+            "zone",
+        ]
+        p["m1"]["zones_risque_eleve"] = prioritaires.dropna().astype(str).tolist()
     solveurs = charger_solveurs() if solveurs is None else solveurs
 
     upstream: dict = {}
     resultats: dict[str, dict] = {}
     for module in ORDRE:
-        res = _executer(module, solveurs.get(module), data, upstream, p.get(module, {}))
+        res = _executer(module, solveurs.get(module), data, upstream, p.get(module, {}), resultats)
         resultats[module] = res
         sorties = res.get("outputs") or {}
         if not sorties:

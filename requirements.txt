@@ -1,7 +1,7 @@
 gurobipy
 pandas
 openpyxl
-streamlit
+streamlit>=1.63.0
 plotly
 folium
 streamlit-folium

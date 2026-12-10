@@ -4,10 +4,10 @@ import gurobipy as gp
 import pandas as pd
 from gurobipy import GRB
 
-from core.contracts import check_outputs
+from core.contracts import ModuleResult, check_outputs
 
 
-def solve(data: dict, upstream: dict, params: dict) -> dict:
+def solve(data: dict, upstream: dict, params: dict) -> ModuleResult:
     """Résout M1 selon l'interface commune des modules.
 
     Args:
@@ -99,6 +99,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         ["projet", "categorie", "zone", "fraction", "montant_dt"]
     ]
 
+    # additionner les allocations par catégorie
     budgets = {
         f"B_{categorie}": float(montant)
         for categorie, montant in allocation.groupby("categorie")[
@@ -110,7 +111,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     check_outputs("m1", outputs)
 
     montant_total = float(allocation["montant_dt"].sum())
-    return {
+    resultat: ModuleResult = {
         "status": "optimal",
         "objective": float(modele.ObjVal),
         "tables": {"allocation": allocation},
@@ -121,3 +122,4 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         },
         "outputs": outputs,
     }
+    return resultat
