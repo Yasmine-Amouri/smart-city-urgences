@@ -110,11 +110,11 @@ Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le g
 | `data/synthetic/` | portefeuille de projets de M1 (`m1_projets.csv`) et son budget, générés par `scripts/generate_m1_synthetic.py` sur les zones réelles | M1 |
 | `data/scenarios/` | `S0.json` à `S5.json` : modifications de paramètres par scénario | analyse de scénarios |
 
-**Filtre par gouvernorat.** Un modèle sur toute la Tunisie dépasserait la licence gratuite de Gurobi (2 000 variables). `core/loader.py` garde, pour un gouvernorat, les **40 zones** et les **8 sites candidats** les plus proches de son centre ; 24 gouvernorats sont disponibles (plus « Grand Tunis »).
+**Filtre par gouvernorat.** Un modèle sur toute la Tunisie dépasserait la licence gratuite de Gurobi (2 000 variables). `core/loader.py` garde, pour un gouvernorat, au plus **40 zones**, les plus prioritaires (population × risque) dans un rayon autour de son centre, et les **8 sites candidats** les plus proches de ce centre ; 24 gouvernorats sont disponibles (plus « Grand Tunis »).
 
 **Chargement dynamique.** Les modules lisent toujours leurs données depuis des fichiers (CSV, Excel ou JSON via `load_file`), jamais depuis des valeurs codées en dur ; les pages permettent d'importer ses propres fichiers.
 
-**Nature des données.** Les lieux et leurs coordonnées sont réels ; le réseau routier, les populations, les risques et les coûts sont générés selon des règles simples (voir le chapitre M8, §10). *(Source exacte à confirmer.)*
+**Nature des données.** Les lieux et leurs coordonnées sont réels ; le réseau routier, les populations, les risques et les coûts sont générés selon des règles simples (voir le chapitre M8, §10).
 
 ## 6. Interface (`app/`)
 
@@ -157,7 +157,7 @@ smart-city-urgences/
 
 ## 8. Tests et méthode de travail
 
-**169 tests** (`python -m pytest -q`) :
+**186 tests** (`python -m pytest -q`) :
 
 | Fichier | Tests | Ce qui est vérifié |
 |---|---|---|
@@ -171,6 +171,8 @@ smart-city-urgences/
 | `test_m7_model.py` | 13 | M7 (contrat, charge fixe, budget, puissance, fenêtres, relaxation) |
 | `test_m8_model.py`, `test_m8_plne.py`, `test_m8_import.py`, `test_page_m8.py` | 51 | M8 (Dijkstra et BFS comparés à networkx, PLNE égale à Dijkstra, abris, scénarios S1 et S5, import CSV / Excel / JSON, page Streamlit et lien avec l'accueil) |
 | `test_scenarios.py` | 11 | moteur de scénarios : lecture et validation des fichiers S0 à S5, paramètres appliqués, tableau de comparaison |
+| `test_home.py` | 4 | accueil : « Tout résoudre » applique tout le scénario, facteurs compris (S3 : budget × 0,8), description du scénario affichée |
+| `test_pages_type.py` | 13 | pages M1, M2, M5, M6 et M7 : structure commune, indicateurs, import, export, avertissement si un paramètre change, affichage des cartes |
 
 **Méthode.** Le code est sur GitHub ; chaque membre travaille sur sa branche, et **chaque pull request est relue par un autre membre avant d'être fusionnée**. Personne ne pousse directement sur `main`. Les tests sont relancés avant chaque fusion.
 
