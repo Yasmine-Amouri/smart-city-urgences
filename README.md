@@ -948,11 +948,12 @@ Notion du cours : **problème de production multi-périodes** (CH2). C'est un PL
 
 | Fichier | Rôle |
 |---|---|
-| `modules/m6_energie/model.py` | Formule et résout le PL avec Gurobi (`solve`). |
-| `app/pages/6_Energie.py` | Page Streamlit : budget, batteries, KPI, production et délestage. |
-| `core/kpi.py`, `core/export.py` | KPI du tableau de bord et export Excel. |
+| `modules/m6_energie/model.py` | Formule et résout le PL avec Gurobi (`solve`), répartit la puissance entre les postes. |
+| `app/pages/6_Energie.py` | Page Streamlit : scénarios S0, S2, S4, budget, batteries, KPI, production et délestage. |
+| `app/pages/10_Dashboard.py` | Tableau de bord de la chaîne, lié à la dernière exécution de l'accueil. |
+| `core/kpi.py`, `core/export.py` | KPI du tableau de bord et exports Excel et CSV. |
 | `scripts/make_mocks_m6.py` | Génère les données `data/mocks/m6_*.csv`. |
-| `tests/test_m6_model.py` | 3 tests : solution optimale et contrat, sites critiques, budget. |
+| `tests/test_m6_model.py` | 8 tests : solution optimale et contrat, sites critiques, budget, postes réels, panne du réseau, coût du carburant. |
 
 ## Formulation
 
