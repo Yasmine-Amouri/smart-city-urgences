@@ -7,6 +7,67 @@ import pandas as pd
 from core.contracts import check_outputs
 
 
+# --------------------------------------------------------------------------- #
+# Catalogues techniques des détecteurs hydrométéorologiques
+# --------------------------------------------------------------------------- #
+# Principe de détection : rayon nominal (km) et coût d'achat de base (DT).
+MODES_DETECTION = {
+    "sonde_ponctuelle": {"rayon_base": 6.5, "cout_base": 15000.0},
+    "cable_lineaire": {"rayon_base": 8.2, "cout_base": 20000.0},
+    "station_telemetrique": {"rayon_base": 9.5, "cout_base": 25000.0},
+}
+
+# Protocole de connectivité : coût additionnel par capteur (DT) et bonus/malus
+# de fiabilité de transmission (facteur additif sur fiabilite_min).
+PROTOCOLES_RESEAU = {
+    "wifi_gsm": {"cout_add": 0.0, "delta_fiabilite": -0.08},
+    "zigbee_mesh": {"cout_add": 1500.0, "delta_fiabilite": 0.0},
+    "radio_lora": {"cout_add": 2500.0, "delta_fiabilite": +0.03},
+}
+
+# Sensibilité d'alerte : ajustement du délai (min), taux de fausses alertes et
+# coût opérationnel de vérification par capteur (DT).
+SENSIBILITES_ALERTE = {
+    "haute": {
+        "delai_ajustement_min": -10,
+        "taux_fausses_alertes": 0.12,
+        "cout_verification": 1000.0,
+    },
+    "equilibree": {
+        "delai_ajustement_min": 0,
+        "taux_fausses_alertes": 0.04,
+        "cout_verification": 0.0,
+    },
+    "filtre": {
+        "delai_ajustement_min": +10,
+        "taux_fausses_alertes": 0.01,
+        "cout_verification": 0.0,
+    },
+}
+
+_MODE_DEFAUT = "sonde_ponctuelle"
+_PROTOCOLE_DEFAUT = "radio_lora"
+_SENSIBILITE_DEFAUT = "equilibree"
+
+
+def _mode_detection(mode: str) -> dict:
+    if mode not in MODES_DETECTION:
+        mode = _MODE_DEFAUT
+    return MODES_DETECTION[mode]
+
+
+def _protocole_reseau(protocole: str) -> dict:
+    if protocole not in PROTOCOLES_RESEAU:
+        protocole = _PROTOCOLE_DEFAUT
+    return PROTOCOLES_RESEAU[protocole]
+
+
+def _sensibilite_alerte(valeur: str) -> dict:
+    if valeur not in SENSIBILITES_ALERTE:
+        valeur = _SENSIBILITE_DEFAUT
+    return SENSIBILITES_ALERTE[valeur]
+
+
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Calcule la distance géographique en km entre deux points GPS."""
     r = 6371.0
@@ -60,6 +121,51 @@ def _prepare_zones_and_sites(data: dict, params: dict) -> tuple[pd.DataFrame, pd
 def solve(data: dict, upstream: dict, params: dict) -> dict:
     """Résout le problème de placement de capteurs (Couverture maximale PLNE)."""
     params = params or {}
+
+    # --- Catalogues techniques (défauts rétrocompatibles) -------------------
+    mode_detection = params.get("mode_detection", _MODE_DEFAUT)
+    fiche_mode = _mode_detection(mode_detection)
+
+    protocole = params.get("protocole_reseau", _PROTOCOLE_DEFAUT)
+    fiche_protocole = _protocole_reseau(protocole)
+
+    sensibilite = params.get("sensibilite_alerte", _SENSIBILITE_DEFAUT)
+    fiche_sensibilite = _sensibilite_alerte(sensibilite)
+
+    # cout_capteur_defaut_dt : priorité au paramètre explicite, sinon cout_base du mode.
+    params.setdefault("cout_capteur_defaut_dt", fiche_mode["cout_base"])
+
+    # rayon_nominal : priorité au rayon_km explicite, sinon rayon_base du mode.
+    rayon_nominal = float(params.get("rayon_km", fiche_mode["rayon_base"]))
+
+    # --- Fiabilité effective (bonus/malus du protocole de connectivité) -----
+    fiabilite_min = float(params.get("fiabilite_min", 0.85))
+    fiabilite_min = max(0.0, min(1.0, fiabilite_min))
+    fiabilite_effective = fiabilite_min + float(fiche_protocole["delta_fiabilite"])
+    fiabilite_effective = max(0.0, min(1.0, fiabilite_effective))
+    rayon_effectif_km = rayon_nominal * (1.0 - 0.30 * max(0.0, fiabilite_effective - 0.80))
+
+    # --- Délai de détection des zones couvertes -----------------------------
+    frequence_min = float(params.get("frequence_min", 15.0))
+    delai_base_h = round((frequence_min + 15.0) / 60.0, 2)
+    delai_h = delai_base_h + fiche_sensibilite["delai_ajustement_min"] / 60.0
+    delai_h = max(0.15, round(delai_h, 2))
+    h_couverte = float(
+        params.get("heure_detection_couverte_h", delai_h)
+    )
+    h_non_couverte = float(params.get("heure_detection_non_couverte_h", 4.0))
+
+    # --- Coûts : entretien batteries & autonomie ----------------------------
+    taux_maintenance_pct = float(params.get("taux_maintenance_pct", 10.0))
+    autonomie_min_h = float(params.get("autonomie_min_h", 48.0))
+    autonomie_min_h = max(24.0, min(168.0, autonomie_min_h))
+    tranches_batterie = max(0, int((autonomie_min_h - 48.0) // 24.0))
+    facteur_batterie = 1.0 + 0.05 * tranches_batterie
+
+    # --- Redondance zones critiques -----------------------------------------
+    redondance_critique = bool(params.get("redondance_critique", False))
+    seuil_risque_critique = float(params.get("seuil_risque_critique", 0.8))
+
     df_zones, df_sites = _prepare_zones_and_sites(data, params)
 
     # 1. Récupération du budget
@@ -68,10 +174,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     else:
         budget_max = float(params.get("B_capteurs", 100000.0))
 
-    rayon_km = float(params.get("rayon_km", 6.5))
     p_max = params.get("P_max", None)
-    h_couverte = float(params.get("heure_detection_couverte_h", 0.5))
-    h_non_couverte = float(params.get("heure_detection_non_couverte_h", 4.0))
 
     zones = df_zones["zone"].tolist()
     sites = df_sites["site"].tolist()
@@ -87,9 +190,28 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
             )
         )
 
-    couts = dict(zip(df_sites["site"], df_sites["cout_dt"].astype(float)))
+    # Risque de chaque zone (pour la redondance sur zones critiques)
+    risques = {}
+    if "risque" in df_zones.columns:
+        risques = dict(zip(df_zones["zone"], df_zones["risque"].astype(float)))
 
-    # 2. Construction vectorisée des ensembles de couverture N_i = {j in J | dist(i, j) <= rayon_km}
+    # Coûts unitaires par site.
+    # cout_achat_j = cout_dt du site (donnée réelle) ; le cout_base du catalogue
+    # sert de défaut quand le site n'en renseigne pas (géré dans _prepare_zones_and_sites).
+    couts_achat = dict(zip(df_sites["site"], df_sites["cout_dt"].astype(float)))
+    cout_protocole = float(fiche_protocole["cout_add"])
+    cout_verification = float(fiche_sensibilite["cout_verification"])
+
+    couts_unitaire = {
+        j: float(couts_achat[j]) + cout_protocole + cout_verification for j in sites
+    }
+    couts_totaux = {
+        j: float(couts_unitaire[j]) * (1.0 + taux_maintenance_pct / 100.0) * facteur_batterie
+        for j in sites
+    }
+
+    # 2. Construction vectorisée des ensembles de couverture N_i
+    #    N_i = {j in J | dist(i, j) <= rayon_effectif_km}
     couverture_sites = {z: [] for z in zones}
     if "couverture_matrice" in data and data["couverture_matrice"] is not None:
         df_cov = data["couverture_matrice"]
@@ -107,7 +229,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
         a = np.sin(dlat / 2.0) ** 2 + np.cos(z_lat) * np.cos(s_lat) * np.sin(dlon / 2.0) ** 2
         dist_km = 2.0 * 6371.0 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0)))
 
-        z_idx, s_idx = np.where(dist_km <= rayon_km)
+        z_idx, s_idx = np.where(dist_km <= rayon_effectif_km)
         for zi, si in zip(z_idx, s_idx):
             couverture_sites[zones[zi]].append(sites[si])
 
@@ -133,7 +255,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
             modele.addConstr(y[i] == 0, name=f"inaccessible_{i}")
 
     modele.addConstr(
-        gp.quicksum(couts[j] * x[j] for j in sites) <= budget_max,
+        gp.quicksum(couts_totaux[j] * x[j] for j in sites) <= budget_max,
         name="budget_capteurs",
     )
 
@@ -142,6 +264,16 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
             gp.quicksum(x[j] for j in sites) <= int(p_max),
             name="nombre_max_capteurs",
         )
+
+    # Redondance sur zones critiques : une zone couverte à haut risque doit
+    # être couverte par au moins 2 capteurs distincts.
+    if redondance_critique:
+        for i in zones:
+            if couverture_sites[i] and risques.get(i, 0.0) >= seuil_risque_critique:
+                modele.addConstr(
+                    gp.quicksum(x[j] for j in couverture_sites[i]) >= 2 * y[i],
+                    name=f"redondance_critique_{i}",
+                )
 
     # 4. Résolution
     modele.optimize()
@@ -154,6 +286,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
     df_capteurs_out = pd.DataFrame({"site": sites_choisis})
 
     lignes_couverture = []
+    nb_zones_double_couvertes = 0
     for i in zones:
         est_couverte = 1 if y[i].X > 0.5 else 0
         heure_det = h_couverte if est_couverte == 1 else h_non_couverte
@@ -162,6 +295,13 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
             "couverte": int(est_couverte),
             "heure_detection_h": float(heure_det),
         })
+        if (
+            est_couverte
+            and redondance_critique
+            and risques.get(i, 0.0) >= seuil_risque_critique
+            and sum(float(x[j].X) for j in couverture_sites[i]) >= 2 - 1e-6
+        ):
+            nb_zones_double_couvertes += 1
     df_couverture_out = pd.DataFrame(lignes_couverture)
 
     outputs = {
@@ -171,7 +311,7 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
 
     check_outputs("m2", outputs)
 
-    budget_utilise = sum(float(couts[j]) for j in sites_choisis)
+    budget_utilise = sum(float(couts_totaux[j]) for j in sites_choisis)
     nb_zones_couvertes = int(df_couverture_out["couverte"].sum())
     taux_couverture_zones = round((nb_zones_couvertes / len(zones)) * 100, 2) if zones else 0.0
 
@@ -185,6 +325,19 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
 
     df_details_sites = df_sites[df_sites["site"].isin(sites_choisis)].copy()
 
+    delai_detection_moyen_h = (
+        round(float(df_couverture_out["heure_detection_h"].mean()), 2)
+        if not df_couverture_out.empty
+        else 0.0
+    )
+    nb_capteurs = len(sites_choisis)
+    cout_unitaire_moyen_dt = (
+        round(budget_utilise / nb_capteurs, 2) if nb_capteurs > 0 else 0.0
+    )
+    taux_fausses_alertes_pct = round(
+        float(fiche_sensibilite["taux_fausses_alertes"]) * 100.0, 2
+    )
+
     return {
         "status": "optimal",
         "objective": float(modele.ObjVal),
@@ -194,12 +347,18 @@ def solve(data: dict, upstream: dict, params: dict) -> dict:
             "details_sites": df_details_sites,
         },
         "kpis": {
-            "nb_capteurs_installes": len(sites_choisis),
+            "nb_capteurs_installes": nb_capteurs,
             "nb_zones_couvertes": nb_zones_couvertes,
             "taux_couverture_zones_pct": taux_couverture_zones,
             "taux_couverture_pop_pct": taux_couverture_pop,
             "budget_utilise_dt": budget_utilise,
             "budget_restant_dt": round(budget_max - budget_utilise, 2),
+            # Nouveaux KPIs techniques (spécification enrichie)
+            "rayon_effectif_km": round(rayon_effectif_km, 2),
+            "cout_unitaire_moyen_dt": cout_unitaire_moyen_dt,
+            "taux_fausses_alertes_pct": taux_fausses_alertes_pct,
+            "delai_detection_moyen_h": delai_detection_moyen_h,
+            "nb_zones_double_couvertes": nb_zones_double_couvertes,
         },
         "outputs": outputs,
     }

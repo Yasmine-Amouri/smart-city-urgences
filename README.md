@@ -392,13 +392,14 @@ soit `B_total / 1.25 = 0.8 * B_total`. Pour le mock de 1 000 000 DT, cela donne
 # Module M2 — Placement Optimal des Capteurs d'Inondation (PLNE)
 
 **Méthode RO :** Programmation Linéaire en Nombres Entiers (PLNE — Problème de couverture maximale / *Maximal Covering Location Problem*)  
-**Solveur :** Gurobi (`gurobipy`)
+**Solveur :** Gurobi (`gurobipy`)  
+**Fichiers :** `modules/m2_capteurs/model.py`, `app/pages/2_Capteurs.py`
 
 ---
 
 ## 1. Objectif et Périmètre du Module
 
-Le module **M2** détermine l'implantation optimale d'un réseau de capteurs hydrométéorologiques sur un ensemble de sites candidats à l'échelle d'un **gouvernorat tunisien** (ou de l'agglomération du *Grand Tunis*). L'objectif est de maximiser la couverture pondérée (population $\times$ niveau de risque d'inondation) tout en respectant strictement l'enveloppe budgétaire allouée en amont par le module **M1**.
+Le module **M2** détermine l'implantation optimale d'un réseau de capteurs hydrométéorologiques sur un ensemble de sites candidats à l'échelle d'un **gouvernorat tunisien** (ou de l'agglomération du *Grand Tunis*). L'objectif est de maximiser la couverture pondérée (population $\times$ niveau de risque d'inondation) tout en respectant strictement l'enveloppe budgétaire allouée en amont par le module **M1**, en intégrant les paramètres techniques des détecteurs (mode de détection, protocole réseau, sensibilité d'alerte, fréquence d'échantillonnage, autonomie batterie, taux de maintenance et redondance des zones critiques).
 
 Afin de garantir des temps de résolution quasi instantanés et une cartographie lisible, le pipeline s'appuie sur le chargeur régional (`core/loader.py`), qui extrait automatiquement pour tout gouvernorat sélectionné :
 - Les **40 zones locales prioritaires** (classées selon $P_i \times R_i$, en excluant les agrégats administratifs pour éviter tout double comptage) ;
@@ -408,36 +409,75 @@ Afin de garantir des temps de résolution quasi instantanés et une cartographie
 
 ## 2. Formulation Mathématique (PLNE)
 
-### Ensembles et paramètres
+### Ensembles
 - $I$ : ensemble des zones urbaines locales à surveiller ($\vert{}I\vert{} \le 40$).
 - $J$ : ensemble des sites candidats pour l'installation de capteurs ($\vert{}J\vert{} = 8$).
-- $P_i$ : population de la zone $i \in I$.
-- $R_i$ : indice de risque d'inondation de la zone $i \in I$ (échelle de $1$ à $10$).
-- $w_i = P_i \times R_i$ : poids de priorité de la zone $i \in I$.
-- $c_j$ : coût d'installation d'un capteur sur le site $j \in J$ (en DT).
-- $B_{\text{capteurs}}$ : budget maximal disponible (transmis par M1 ou défini dans `params`).
-- $P_{\max}$ : plafond optionnel du nombre de capteurs installables.
-- $d_{ij}$ : distance géodésique (en km) entre le site $j$ et la zone $i$, calculée via la formule de **Haversine** :
-  $$d_{ij} = 2 R_{\text{Terre}} \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right) + \cos(\phi_j)\cos(\phi_i)\sin^2\left(\frac{\Delta\lambda}{2}\right)}\right)$$
-- $a_{ij} \in \{0, 1\}$ : matrice binaire d'accessibilité ($a_{ij} = 1$ si $d_{ij} \le R_{\text{rayon}}$, $0$ sinon).
+
+### Paramètres d'entrée
+| Symbole | Signification | Unité | Source / Valeur par défaut |
+|---------|---------------|-------|----------------------------|
+| $P_i$ | Population de la zone $i$ | habitants | `data/base/nodes.csv` (ou `data/mocks/`) |
+| $R_i$ | Indice de risque d'inondation de la zone $i$ | 1–10 | `data/base/nodes.csv` |
+| $w_i = P_i \times R_i$ | Poids de priorité de la zone $i$ | — | calculé |
+| $c_j$ | Coût d'installation d'un capteur sur le site $j$ | DT | `MODES_DETECTION` + `PROTOCOLES_RESEAU` |
+| $B_{\text{capteurs}}$ | Budget maximal alloué par M1 | DT | `upstream["m1"]["budgets"]["B_capteurs"]` |
+| $P_{\max}$ | Plafond optionnel du nombre de capteurs | — | `params` |
+| $d_{ij}$ | Distance géodésique site $j$ → zone $i$ (Haversine) | km | coordonnées GPS des nodes |
+| $\rho_j$ | Rayon effectif de couverture du capteur $j$ | km | voir fonction ci-dessous |
+| $\phi_j$ | Fiabilité effective du capteur $j$ | 0–1 | fiabilité de base + delta protocole |
+| $\Delta \phi(p_j)$ | Delta de fiabilité du protocole $p_j$ | — | `PROTOCOLES_RESEAU` |
+| $f_j$ | Fréquence d'échantillonnage du capteur $j$ | min | paramètre utilisateur (5/15/30/60) |
+| $\Delta s(s_j)$ | Ajustement de délai selon la sensibilité $s_j$ | min | `SENSIBILITES_ALERTE` |
+| $b_j$ | Facteur batterie / autonomie du capteur $j$ | — | paramètre utilisateur |
+| $t_j$ | Taux de maintenance annuel du capteur $j$ | % | paramètre utilisateur (défaut 10 %) |
+| $z_i \in \{0,1\}$ | Zone $i$ à haut risque (redondance exigée) | — | `risque >= seuil` |
 
 ### Variables de décision
-- $x_j \in \{0, 1\}$ : vaut $1$ si un capteur est installé sur le site $j \in J$, et $0$ sinon.
-- $y_i \in \{0, 1\}$ : vaut $1$ si la zone $i \in I$ est couverte par au moins un capteur actif, et $0$ sinon.
+| Symbole | Type | Signification |
+|---------|------|---------------|
+| $x_j \in \{0,1\}$ | binaire | $1$ si un capteur est installé sur le site $j$, $0$ sinon |
+| $y_i \in \{0,1\}$ | binaire | $1$ si la zone $i$ est couverte (au moins un capteur dans son rayon), $0$ sinon |
+
+### Fonctions techniques
+**Rayon effectif de couverture** (km) :
+$$\rho_j = R_{\text{nominal},j} \times \bigl(1 - 0,30 \times \max(0,\; \phi_j - 0,80)\bigr)$$
+où $\phi_j = \phi_{\text{base}} + \Delta \phi(p_j)$ intègre le delta de fiabilité apporté par le protocole réseau $p_j$.
+
+**Matrice de couverture binaire** :
+$$a_{ij} = 1 \iff d_{ij} \le \rho_j$$
+
+**Délai de détection** (heures) :
+$$h_i = \max\Bigl(0,15,\; \frac{f_j + 15}{60} + \frac{\Delta s(s_j)}{60}\Bigr)$$
+
+**Coût unitaire total** (DT) :
+$$C_j = \bigl(C_{\text{détection}} + C_{\text{protocole}}(p_j) + C_{\text{vérification}}\bigr) \times \Bigl(1 + \frac{t_j}{100}\Bigr) \times b_j$$
 
 ### Fonction objectif
 Maximiser la population pondérée par le risque d'inondation effectivement couverte :
 $$\max Z = \sum_{i \in I} (P_i \cdot R_i) \, y_i$$
 
 ### Contraintes
-1. **Liaison couverture–installation :** une zone $i$ ne peut être considérée comme couverte que si au moins un site $j$ situé dans son rayon de portée est activé :
+1. **Liaison couverture–installation** : une zone n'est couverte que si au moins un site dans son rayon est activé :
    $$\sum_{j \in J} a_{ij} \, x_j \ge y_i \quad \forall i \in I$$
-2. **Contrainte budgétaire :** le coût cumulé des installations ne doit pas excéder le budget alloué :
-   $$\sum_{j \in J} c_j \, x_j \le B_{\text{capteurs}}$$
-3. **Nombre maximal de capteurs (optionnel) :**
+2. **Contrainte budgétaire** :
+   $$\sum_{j \in J} C_j \, x_j \le B_{\text{capteurs}}$$
+3. **Nombre maximal de capteurs (optionnel)** :
    $$\sum_{j \in J} x_j \le P_{\max}$$
-4. **Domaine des variables :**
-   $$x_j \in \{0, 1\} \; \forall j \in J, \quad y_i \in \{0, 1\} \; \forall i \in I$$
+4. **Redondance des zones critiques** : chaque zone à haut risque couverte doit l'être par au moins 2 capteurs :
+   $$\sum_{j \in J} a_{ij} \, x_j \ge 2 \, y_i \quad \forall i \in I \text{ avec } z_i = 1$$
+5. **Domaine des variables** :
+   $$x_j \in \{0,1\} \; \forall j \in J, \quad y_i \in \{0,1\} \; \forall i \in I$$
+
+### Catalogues techniques (intégrés dans `modules/m2_capteurs/model.py`)
+- **MODES_DETECTION** : `sonde_ponctuelle`, `cable_lineaire`, `station_telemetrique` — chacun avec un facteur de couverture et un coût de détection.
+- **PROTOCOLES_RESEAU** : `wifi_gsm`, `zigbee_mesh`, `radio_lora` — chacun avec un delta de fiabilité et un coût protocole.
+- **SENSIBILITES_ALERTE** : `haute`, `equilibree`, `filtre` — chacun avec un ajustement de délai de détection (en minutes).
+
+### Contrat de sortie (`core/contracts.py`)
+M2 renvoie :
+- `capteurs` : `{site: str}` pour chaque site sélectionné ;
+- `couverture` : `{zone: str, couverte: int, heure_detection_h: float}` pour chaque zone ;
+- KPIs : `rayon_effectif_km`, `cout_unitaire_moyen_dt`, `taux_fausses_alertes_pct`, `delai_detection_moyen_h`, `nb_zones_double_couvertes` + les KPIs standards (statut, objectif, temps de calcul).
 
 ---
 

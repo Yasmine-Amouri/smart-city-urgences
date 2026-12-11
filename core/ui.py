@@ -97,7 +97,7 @@ def navigation(titre: str = "Modules") -> None:
                 continue
             try:
                 st.page_link(chemin, label=libelle)
-            except StreamlitAPIException:
+            except Exception:
                 # Page lancée seule (streamlit run app/pages/x.py, ou AppTest) :
                 # les autres pages ne sont pas enregistrées, on n'affiche pas le lien.
                 return
