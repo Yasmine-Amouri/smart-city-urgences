@@ -3,7 +3,7 @@
 **Rapport final de projet de recherche opérationnelle**
 
 **Année universitaire : 2026–2027**
-**Groupe :** [à compléter]
+**Groupe :** 7
 **Date :** décembre 2026
 
 ## Présentation des membres du groupe
@@ -13,13 +13,13 @@ Compléter les noms de famille manquants et insérer une photo d’identité pou
 | Membre | Module / responsabilité | Photo d’identité |
 |---|---|---|
 | Yasmine Amouri | M1 — Budget |  |
-| Tasnime [nom à compléter] | M4 — Ordonnancement |  |
-| Arij [nom à compléter] | M2 — Capteurs |  |
-| Kallel [prénom et nom à compléter] | M3 — Bases et réseau radio |  |
+| Tasnime Missaoui| M4 — Ordonnancement |  |
+| Arij Chebbi | M2 — Capteurs |  |
+| Mohamed Amine Kallel | M3 — Bases et réseau radio |  |
 | Abdelaziz Mseddi | M5 — Tournées |  |
-| Youssef [nom à compléter] | M6 — Énergie |  |
-| Alaa [nom à compléter] | M7 — Recharge |  |
-| Nour [nom à compléter] | M8 — Réseau routier |  |
+| Youssef Ben Khoud | M6 — Énergie |  |
+| Alaa Eddine Fadhel | M7 — Recharge |  |
+| Nour Chachia | M8 — Réseau routier |  |
 
 ## Résumé
 
@@ -80,51 +80,52 @@ C'est un ordre topologique : chaque module tourne après tous ceux dont il lit l
 | `tests/` | Tests des modèles, contrats, pages et pipeline. |
 | `report/` | Présent rapport, chapitres détaillés de modules, schémas et captures. |
 
-### 3.2 Signature unique de chaque module
+![Architecture en couches de l’application](images/architecture_couches.png)
 
-Chaque modèle adopte la signature commune :
+*Figure — Organisation en couches de l’IHM, du cœur applicatif, des modèles et des données.*
 
-```python
-def solve(data: dict, upstream: dict, params: dict) -> ModuleResult
+### 3.2 Installation et exécution
+
+Python 3.11 est l’environnement de référence. Le projet utilise Gurobi via `gurobipy`; les modèles nécessitent une licence compatible avec la taille de l’instance. Les autres dépendances sont listées dans `requirements.txt` (pandas, openpyxl, Streamlit, Plotly, Folium, streamlit-folium, NetworkX et pytest, entre autres).
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/check_gurobi.py
+python -m pytest -q
+python -m streamlit run app/Home.py
 ```
 
-- `data` : tables communes de la ville (nœuds, routes, projets, …).
-- `upstream` : sorties des modules déjà exécutés.
-- `params` : paramètres du scénario ou réglages de l'utilisateur.
+Depuis l’accueil, choisir le gouvernorat et un scénario, puis cliquer sur **Tout résoudre**. La chaîne peut aussi être lancée depuis le terminal :
 
-`ModuleResult` (défini dans `core/contracts.py`) contient cinq clés :
-| Clé | Contenu |
-|---|---|
-| `status` | `"optimal"`, `"time_limit"`, `"infeasible"` (le pipeline ajoute `"non_implemente"` et `"erreur"`) |
-| `objective` | valeur de la fonction objectif, ou `None` |
-| `tables` | DataFrames à afficher dans la page du module |
-| `kpis` | indicateurs pour le tableau de bord et la comparaison des scénarios |
-| `outputs` | sorties transmises aux modules aval, au format du contrat |
+```bash
+python -m core.pipeline Tunis
+```
 
-Avant de rendre ses résultats, chaque `solve` appelle `check_outputs(module, outputs)`, qui lève une erreur claire si une sortie manque, si une colonne manque ou est en trop, ou si un type est mauvais.
+Les commandes de test ci-dessus indiquent comment vérifier la livraison; elles n’impliquent pas que les tests ont été réexécutés pour cette version du rapport.
+
+### 3.3 Contrat entre modules
+
+Chaque modèle adopte la signature :
+
+```python
+solve(data: dict, upstream: dict, params: dict) -> ModuleResult
+```
+
+`data` regroupe les tables de la ville et du modèle ; `upstream` contient les sorties déjà produites ; `params` porte les paramètres du scénario ou les réglages. `ModuleResult`, défini dans `core/contracts.py`, décrit un dictionnaire avec `status`, `objective`, `tables`, `kpis` et `outputs`. `check_outputs()` vérifie que les sorties ont les colonnes et types contractuels.
+
+Le pipeline expose les sorties amont sous forme groupée (`upstream["m3"]["bases"]`) et à plat (`upstream["bases"]`). Un module en erreur est signalé dans son résultat ; la chaîne tente de poursuivre afin de rendre visibles les statuts des autres modules.
 
 ### 3.4 Interconnexion et ordre d’exécution
 
-```mermaid
-flowchart LR
-  M1[M1 Budget] --> M8[M8 Réseau inondé]
-  M1 --> M2[M2 Capteurs]
-  M8 --> M2
-  M1 --> M3[M3 Bases et radio]
-  M8 --> M3
-  M2 --> M3
-  M2 --> M4[M4 Ordonnancement]
-  M3 --> M4
-  M8 --> M4
-  M1 --> M6[M6 Énergie]
-  M3 --> M5[M5 Tournées]
-  M8 --> M5
-  M1 --> M7[M7 Recharge]
-  M3 --> M7
-  M5 --> M7
-  M6 --> M7
-  M8 --> M7
-```
+![Schéma d’interconnexion des modules et de leurs sorties](images/architecture_interconnexion.png)
+
+*Figure — Principaux échanges de données entre les modules.*
+
+![Séquence d’exécution du pipeline](images/architecture_pipeline.png)
+
+*Figure — Appel du pipeline, exécution successive des fonctions `solve` et retour des résultats vers l’interface.*
 
 L’ordre du pipeline est **M1 → M8 → M2 → M3 → M4 → M6 → M5 → M7**. M1 fixe les enveloppes budgétaires; M8 calcule les temps de trajet et l’isolement; M2 transmet la couverture à M3/M4; M3 fournit bases et affectations; M4 ordonne les interventions; M6 calcule la puissance disponible; M5 fournit les besoins de tournée; M7 termine par la recharge.
 
@@ -169,13 +170,32 @@ Si aucun site ne couvre une zone, son indicateur est fixé à zéro. La version 
 
 ### 4.4 M4 — Ordonnancement des interventions (PLM)
 
-**Objectif :** minimiser le retard total pondéré par l'urgence des interventions.
+M4 décide quelle équipe traite chaque intervention et dans quel ordre. Les équipes sont des machines parallèles et les interventions des tâches. Le module reçoit les temps et zones isolées de M8, la couverture et les heures de détection de M2, ainsi que les bases ouvertes par M3. Les équipes sont réparties à tour de rôle entre ces bases; les premières équipes configurées sont nautiques. Une équipe terrestre doit disposer d'un trajet routier. Une équipe nautique peut atteindre une zone isolée, avec un temps estimé à partir de la distance à vol d'oiseau et d'une vitesse paramétrée. Les interventions inaccessibles à toutes les équipes sont écartées et signalées dans `non_traitees`.
 
-**Variables :** `a_ik ∈ {0,1}` (intervention `i` à l'équipe `k`), `z_ij ∈ {0,1}` (ordre entre deux interventions d'une même équipe), `S_i ≥ 0` (heure de début), `T_i ≥ 0` (retard).
+**Ensembles et paramètres.** `I` désigne les interventions et `K` les équipes. Pour chaque intervention `i`, `r_i` est l'heure de détection, `d_i` l'échéance, `w_i` la priorité, `p_i` la durée sur place et `τ_ik` le temps de trajet de l'équipe `k`. La durée totale affectée à l'intervention est `D_i = p_i + Σ_k τ_ik a_ik`.
 
-**Contraintes :** une seule équipe par intervention, compétences respectées, non-chevauchement sur une même équipe (grand M), échéances.
+**Variables.** `a_ik ∈ {0,1}` affecte l'intervention `i` à l'équipe `k`; `z_ij ∈ {0,1}` choisit l'ordre entre deux interventions `i<j` lorsqu'elles sont sur la même équipe; `S_i ≥ 0` est l'heure de début et `T_i ≥ 0` le retard.
 
-**Particularité :** le modèle calcule aussi sa **relaxation linéaire** pour analyser l'écart à l'optimum entier (CH3). Sur les instances testées, Gurobi conclut au nœud racine (gap 0 %).
+**Objectif :**
+
+```text
+min Σ_i w_i T_i + ε Σ_i (S_i + D_i)       ε = 10⁻⁴
+```
+
+Le premier terme minimise les retards pondérés par la priorité. Le petit terme secondaire départage les plans de même retard pondéré en favorisant des horaires plus compacts; il n'est pas inclus dans le KPI de retard.
+
+```text
+Σ_k a_ik = 1                                      ∀i
+a_ik = 0                                         si k ne peut pas atteindre i
+S_i ≥ r_i;  T_i ≥ S_i + D_i − d_i                ∀i
+S_j ≥ S_i + D_i − M(1−z_ij) − M(2−a_ik−a_jk)     ∀i<j,k
+S_i ≥ S_j + D_j − M z_ij − M(2−a_ik−a_jk)       ∀i<j,k
+a_ik,z_ij binaires; S_i,T_i ≥ 0
+```
+
+Les deux contraintes de précédence empêchent le chevauchement des interventions affectées à une même équipe; le grand `M` les désactive lorsque les tâches sont sur des équipes différentes. M4 résout aussi la relaxation linéaire afin de documenter l'écart avec la solution entière. Sur la ville fictive, la relaxation vaut 0 alors que l'optimum entier a un retard pondéré de 18,4 h pondérées : l'écart de 100 % révèle une borne faible, et non une résolution entière au nœud racine.
+
+Le module peut lire `data/mocks/interventions.csv` pour la ville fictive. Si les zones du fichier ne correspondent pas aux données régionales, les interventions sont générées à partir des zones; les détections proviennent alors de M2 lorsqu'elles sont disponibles. Les sorties comprennent le planning, les interventions, les équipes et les éventuelles interventions non traitées. Sur l'instance fictive (8 interventions, 5 équipes dont 2 nautiques), 2 interventions sont en retard et la réponse moyenne est de 1,0 h. Sur Tunis (12 interventions), la limite de calcul de 10 s est atteinte : le planning obtenu est valide mais l'optimalité n'est pas prouvée. Ces paramètres et données restent des hypothèses de démonstration.
 
 ---
 
@@ -271,6 +291,7 @@ L’application utilise Streamlit. L’accueil choisit le gouvernorat et le scé
 
 ### Page de comparaison des scénarios
 
+![Page de comparaison des scénarios](images/m4_scenarios.png)
 
 
 ### Carte M8 — scénario S0
