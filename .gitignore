@@ -5,3 +5,14 @@ gurobi.lic
 infos_m1.txt
 pictures/
 Projet_RO_Smart_City_Plan_v3.pdf
+
+# Rapport : seul le PDF final (à la racine) est publié
+Fiche_validation_*.pdf
+report/*.tex
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/rapport_final.pdf
+report/images/membres/
+report/images/logo_insat.png

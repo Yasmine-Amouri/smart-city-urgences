@@ -38,7 +38,8 @@ cartes, tableau de bord.
 **Paramètres.** `f(s)` coût d'ouverture (nodes.cout_fixe_borne) ; `c_b` coût d'une borne ;
 `P_b` puissance d'une borne (kW) ; `N_max` bornes max par station ; `K(s,t)` puissance
 disponible au poste (M6) ; `b(v)` énergie à recharger (kWh) ; `p_v` puissance max acceptée
-par le véhicule ; `π(t)` prix du kWh ; `d(v,s)` distance aller-retour ; `r(v,s)` minutes
+par le véhicule ; `π(t)` prix du kWh (0,35 DT/kWh dans la chaîne, `PARAMS_DEFAUT` ; 0,35 DT/kWh × un profil
+de 0,8 à 1,4 sur la page et la ville fictive, `data/mocks/m7_params.json`) ; `d(v,s)` distance aller-retour ; `r(v,s)` minutes
 au-delà du temps d'accès maximal ; `B` = B_recharge (M1).
 
 **Variables.**
@@ -91,7 +92,9 @@ doivent être rechargées dans les 4 premières heures (P1–P2), le camion de M
 après son retour (période calculée à partir de la distance de sa tournée), les véhicules
 d'équipe entre P3 et P12.
 
-**Pénalités hiérarchisées.** `P_v = 10⁶ > P_kwh = 10⁴ DT/kWh > P_acc = 5 000 DT/min`.
+**Pénalités hiérarchisées.** `P_v = 10⁶ > P_kwh = 10⁴ DT/kWh > P_acc = 5 000 DT/min` (valeurs de
+`PARAMS_DEFAUT`, utilisées par la chaîne ; la page et la ville fictive lisent `m7_params.json`,
+où `P_kwh = 1 000 DT/kWh`).
 Tant que le budget et la puissance le permettent, (1) et (5) se comportent comme des
 contraintes dures ; sinon le modèle reste réalisable et chiffre ce qui manque au lieu
 de bloquer la chaîne (même choix que M3). « Station proche de la base » est une

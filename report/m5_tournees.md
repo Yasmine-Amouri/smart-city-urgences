@@ -25,7 +25,8 @@ L'objectif est de minimiser `Σ_(i,j)∈A dᵢⱼ xᵢⱼ`.
 
 | Condition | Expression |
 | --- | --- |
-| Un départ et une arrivée pour chaque nœud | `Σ_j:(i,j)∈A xᵢⱼ = 1` et `Σ_j:(j,i)∈A xⱼᵢ = 1` pour tout `i ∈ V`. |
+| Départ de chaque point | `Σ_j:(i,j)∈A xᵢⱼ = 1` pour tout `i ∈ V` (dépôt compris). |
+| Arrivée à chaque point | `Σ_j:(j,i)∈A xⱼᵢ = 1` pour tout `i ∈ V` (dépôt compris). |
 | Capacité du camion | `Σ_i∈P qᵢ ≤ Q`. La liste des livraisons étant fixée, le solveur vérifie cette condition avant l'optimisation. |
 | Élimination des sous-tours | `uᵢ − uⱼ + n xᵢⱼ ≤ n − 1` pour les paires disponibles avec `i,j ∈ P`. |
 

@@ -95,28 +95,33 @@ M2 renvoie :
 
 ## 3. Résultats (exécution sur les mocks, budget M1 = 100 000 DT)
 
-Le modèle a été résolu sur le jeu de test `data/mocks/` (8 zones, 6 sites candidats, rayon de couverture 6,5 km, budget `B_capteurs = 100 000 DT` transmis par M1, sans limite de cardinalité $P_{\max}$).
+Le modèle a été résolu sur le jeu de test `data/mocks/` (8 zones, 6 sites candidats) avec les paramètres de `data/mocks/m2_params.json` (`B_capteurs = 100 000 DT`, rayon nominal 6,5 km) et les réglages techniques par défaut (sonde ponctuelle, `radio_lora`, sensibilité équilibrée, fiabilité minimale 0,85, autonomie 48 h, entretien 10 %), sans limite de cardinalité $P_{\max}$.
+
+**Grandeurs calculées avant l'optimisation :** fiabilité effective $\phi = 0,85 + 0,03 = 0,88$ ; rayon effectif $\rho = 6,5 \times (1 - 0,30 \times 0,08) \approx 6,34$ km ; coût complet $C_j = (c^{\text{achat}}_j + 2\,500) \times 1,10$ DT.
 
 **Statut du solveur :** optimal (Gurobi).
 
 | Indicateur | Valeur |
 |---|---:|
-| Objectif (population × risque couverte) | 2 137 000 |
-| Capteurs installés | 4 |
-| Zones couvertes | 7 / 8 |
-| Taux de couverture des zones | 87,5 % |
-| Taux de couverture de la population | 90,07 % |
-| Budget utilisé | 96 000 DT |
-| Budget restant | 4 000 DT |
+| Objectif (population × risque couverte) | 1 767 000 |
+| Capteurs installés | 3 |
+| Zones couvertes | 6 / 8 |
+| Taux de couverture des zones | 75,0 % |
+| Taux de couverture de la population | 77,15 % |
+| Budget utilisé | 87 450 DT |
+| Budget restant | 12 550 DT |
+| Délai de détection moyen | 1,38 h |
 
-**Sites sélectionnés :**
+**Sites candidats** (coût d'achat du fichier et coût complet $C_j$) :
 
-| Site | Nom | Coût (DT) |
-|---|---|---:|
-| S02 | Station Port Rades | 30 000 |
-| S03 | Station Bab Saadoun | 20 000 |
-| S04 | Station Megrine | 22 000 |
-| S05 | Station Charguia | 24 000 |
+| Site | Nom | Achat (DT) | $C_j$ (DT) | Zones à moins de 6,34 km | Retenu |
+|---|---|---:|---:|---|:---:|
+| S01 | Station Lac 1 | 25 000 | 30 250 | Z01, Z03 | |
+| S02 | Station Port Rades | 30 000 | 35 750 | Z02 | |
+| S03 | Station Bab Saadoun | 20 000 | 24 750 | Z01, Z05, Z08 | oui |
+| S04 | Station Megrine | 22 000 | 26 950 | Z01, Z04 | |
+| S05 | Station Charguia | 24 000 | 29 150 | Z01, Z03 | oui |
+| S06 | Station Kram | 28 000 | 33 550 | Z02, Z06 | oui |
 
 **Couverture par zone :**
 
@@ -125,29 +130,30 @@ Le modèle a été résolu sur le jeu de test `data/mocks/` (8 zones, 6 sites ca
 | Z01 | Centre-Ville | 1 | 0,5 |
 | Z02 | La Goulette | 1 | 0,5 |
 | Z03 | Ariana | 1 | 0,5 |
-| Z04 | Ben Arous | 1 | 0,5 |
+| Z04 | Ben Arous | 0 | 4,0 |
 | Z05 | Le Bardo | 1 | 0,5 |
-| Z06 | La Marsa | 0 | 4,0 |
-| Z07 | Ezzahra | 1 | 0,5 |
+| Z06 | La Marsa | 1 | 0,5 |
+| Z07 | Ezzahra | 0 | 4,0 |
 | Z08 | Manouba | 1 | 0,5 |
 
-Seule **Z06 (La Marsa)** reste non couverte : aucun site candidat ne se trouve dans son rayon de 6,5 km, et la contrainte $y_{\text{Z06}} = 0$ est appliquée par le modèle (heure de détection dégradée à 4 h).
+**Z07 (Ezzahra)** est hors de portée : le site le plus proche est à 6,41 km, au-delà du rayon effectif de 6,34 km ; la contrainte $y_{\text{Z07}} = 0$ est appliquée par le modèle. **Z04 (Ben Arous)** n'est couverte que par S04 ($C_j$ = 26 950 DT), qui ne tient pas dans les 12 550 DT restants.
 
-**Sensibilité au budget `B_capteurs`** (mêmes mocks, $P_{\max}$ non contraint) :
+**Sensibilité au budget `B_capteurs`** (mêmes mocks et mêmes réglages, $P_{\max}$ non contraint) :
 
-| Budget (DT) | Capteurs | Zones couvertes | Objectif | Budget utilisé |
+| Budget (DT) | Capteurs | Zones couvertes | Objectif | Budget utilisé (DT) |
 |---:|---:|---:|---:|---:|
-| 40 000 | 1 | 3 | 813 000 | 20 000 |
-| 50 000 | 2 | 5 | 1 445 000 | 50 000 |
-| 60 000 | 2 | 5 | 1 445 000 | 50 000 |
-| 70 000 | 3 | 6 | 1 731 000 | 70 000 |
-| 80 000 | 3 | 6 | 1 809 000 | 74 000 |
-| 90 000 | 3 | 6 | 1 809 000 | 74 000 |
-| 100 000 | 4 | 7 | 2 137 000 | 96 000 |
-| 110 000 | 4 | 7 | 2 137 000 | 96 000 |
-| 120 000 | 4 | 7 | 2 137 000 | 97 000 |
+| 40 000 | 1 | 3 | 813 000 | 24 750 |
+| 50 000 | 1 | 3 | 813 000 | 24 750 |
+| 60 000 | 2 | 5 | 1 403 000 | 58 300 |
+| 70 000 | 2 | 5 | 1 403 000 | 58 300 |
+| 80 000 | 2 | 5 | 1 403 000 | 58 300 |
+| 90 000 | 3 | 6 | 1 767 000 | 87 450 |
+| 100 000 | 3 | 6 | 1 767 000 | 87 450 |
+| 110 000 | 3 | 6 | 1 767 000 | 87 450 |
+| 120 000 | 4 | 7 | 2 095 000 | 114 400 |
+| 160 000 | 4 | 7 | 2 095 000 | 114 400 |
 
-Au-delà de 100 000 DT, le modèle n'installe pas de capteur supplémentaire : les 4 sites sélectionnés couvrent déjà toutes les zones accessibles, et le budget restant est insuffisant pour ajouter un 5ème site utile.
+À partir de 120 000 DT, les 7 zones atteignables sont couvertes (S03, S04, S05, S06) ; un budget plus grand ne couvre aucune zone de plus, car Z07 est hors de portée.
 
 ---
 
@@ -155,32 +161,30 @@ Au-delà de 100 000 DT, le modèle n'installe pas de capteur supplémentaire : l
 
 ### 4.1 Structure de la solution optimale
 
-Les 4 capteurs (S02, S03, S04, S05) utilisent 96 000 DT sur 100 000 DT de budget (96 %). Le site S01 (Station Lac 1, 25 000 DT) et S06 (Station Kram, 28 000 DT) ne sont pas retenus : S01 est redondant avec S03/S05 (tous trois couvrent le nord de Tunis), et S06 est trop cher pour la marge de couverture qu'il apporte sur Z06 (qui reste de toute façon hors portée).
+Les 3 capteurs (S03, S05, S06) utilisent 87 450 DT sur 100 000 DT. S01 n'est pas retenu : il couvre les mêmes zones que S05 (Z01, Z03) pour un coût plus élevé. S02 n'est pas retenu : il ne couvre que Z02, déjà couverte par S06, qui couvre en plus Z06. S04 apporterait Z04, mais son coût (26 950 DT) dépasse le budget restant (12 550 DT).
 
-La zone Z06 (La Marsa) est la seule non couverte. Elle est géographiquement isolée par rapport aux 6 sites candidats : aucun n'est dans son rayon de 6,5 km. Cela illustre une limite de couverture purement géographique — un capteur supplémentaire à La Marsa même serait nécessaire pour la couvrir.
-
-### 4.2 Relaxation linéraire (LP)
+### 4.2 Relaxation linéaire (LP)
 
 Pour évaluer la qualité de la solution entière, on a résolu la relaxation LP du modèle : les variables binaires $x_j$ et $y_i$ sont autorisées à prendre des valeurs continues dans $[0, 1]$.
 
 | Indicateur | ILP (entier) | LP (relaxé) |
 |---|---:|---:|
-| Objectif | 2 137 000 | 2 167 000 |
-| Budget utilisé | 96 000 DT | 100 000 DT |
-| Zones couvertes ($y \ge 0,5$) | 7 | 7 (Z06 à 0,143) |
+| Objectif | 1 767 000 | 1 919 742 |
+| Budget utilisé | 87 450 DT | 100 000 DT |
+| Zones couvertes ($y = 1$) | 6 | 6 (+ Z04 à 0,466) |
 
 **Résultats de la relaxation :**
-* L'objectif LP vaut **2 167 000**, supérieur de 30 000 points à l'objectif ILP (2 137 000). L'écart relatif est de **1,4 %**, ce qui est faible : la solution entière est proche de la borne supérieure continue.
-* Dans la relaxation, le budget est entièrement utilisé (100 000 DT) car le solveur peut fractionner un capteur : il installe S02, S03, S04, S05 entièrement et S06 à **14,3 %** ($x_{\text{S06}} = 0,1429$).
-* La zone Z06 obtient $y_{\text{Z06}} = 0,1429$ dans la relaxation, contre $y_{\text{Z06}} = 0$ en entier. Cela confirme que Z06 est la zone « la plus facile à couvrir » si un capteur fractionné était autorisé, mais qu'en entier aucun site ne la rejoint.
-* **Interprétation :** le gap ILP/LP de 1,4 % est petit, ce qui signifie que l'intégralité des variables ne coûte presque rien en performance ici. La solution entière de 4 capteurs est presque aussi bonne que la meilleure solution fractionnée possible.
+* L'objectif LP vaut **1 919 742**, soit 152 742 points de plus que l'objectif ILP (1 767 000). L'écart relatif est de **8,6 %** (rapporté à la solution entière).
+* Dans la relaxation, le budget est entièrement utilisé (100 000 DT) car le solveur peut fractionner un capteur : il installe S03, S05 et S06 entièrement et S04 à **46,6 %** ($x_{\text{S04}} = 0,466$, soit les 12 550 DT restants).
+* La zone Z04 obtient $y_{\text{Z04}} = 0,466$ dans la relaxation, contre $y_{\text{Z04}} = 0$ en entier.
+* **Interprétation :** l'écart de 8,6 % vient d'un seul capteur fractionné. Arrondir la relaxation vers le haut (installer S04) dépasserait le budget ; arrondir vers le bas redonne la solution entière. C'est la contrainte de budget de type sac à dos qui crée l'écart.
 
 ### 4.3 Sensibilité et interprétation métier
 
-* **Rendement décroissant du budget :** passer de 40 000 à 50 000 DT fait gagner 3 zones couvertes et 632 000 points d'objectif. Passer de 50 000 à 100 000 DT n'en fait gagner que 2 zones supplémentaires et 692 000 points. Le premier capteur apporte le plus de valeur.
-* **Seuil d'efficacité :** à partir de 100 000 DT, l'ajout de budget n'améliore plus la solution (4 capteurs suffisent à couvrir toutes les zones accessibles). Le budget utile réel est de 96 000 DT ; au-delà, les DT supplémentaires n'achètent aucune couverture supplémentaire.
-* **Z06 est le point faible :** sa non-couverture provient de l'absence de site candidat dans son rayon, pas d'un manque de budget. Une recommandation opérationnelle serait d'ajouter un site candidat à La Marsa même.
-* **$P_{\max}$ non contraignant :** sans limite de cardinalité, le budget seul détermine le nombre de capteurs. Si M1 imposait un $P_{\max}$ bas (par ex. 3), la couverture tomberait à 6 zones (1 809 000 points).
+* **Rendement décroissant du budget :** le premier capteur (S03, 24 750 DT) couvre 3 zones et 813 000 points ; le deuxième (S06) en ajoute 2 et 590 000 points ; le troisième (S05) 1 zone et 364 000 points ; le quatrième (S04) 1 zone et 328 000 points.
+* **Seuil d'efficacité :** à partir de 120 000 DT (114 400 DT utilisés), toutes les zones atteignables sont couvertes ; au-delà, les DT supplémentaires n'achètent aucune couverture supplémentaire.
+* **Z07 est le point faible :** sa non-couverture provient de l'absence de site candidat dans le rayon effectif, pas d'un manque de budget. Une recommandation opérationnelle serait d'ajouter un site candidat près d'Ezzahra.
+* **$P_{\max}$ :** imposer $P_{\max} = 3$ ne change rien (la solution a déjà 3 capteurs) ; avec $P_{\max} = 2$, la couverture tombe à 5 zones (1 403 000 points).
 
 ---
 
@@ -189,7 +193,7 @@ Pour évaluer la qualité de la solution entière, on a résolu la relaxation LP
 * **Données de test (mocks) :** les 8 zones et 6 sites de `data/mocks/` sont un jeu réduit et fictif de Tunis. Les résultats ci-dessus ne sont pas des résultats opérationnels sur le gouvernorat entier. Les données réelles de `data/base/` (nodes.csv, roads.csv) doivent être utilisées pour une exécution régionale.
 * **Couverture purement géographique :** un capteur couvre une zone si la distance à vol d'oiseau est $\le \rho_j$ (rayon effectif). Le modèle ne tient pas compte du réseau routier, des obstacles physiques, ni du temps de trajet réel jusqu'à la zone.
 * **Un seul capteur par site :** le modèle ne permet pas d'installer plusieurs capteurs sur un même site, ni de modéliser des capacités de détection différentes par site au-delà du facteur de couverture du mode de détection.
-* **Z06 non couvert par structure :** avec les sites candidats actuels, aucune solution ne peut couvrir Z06, quel que soit le budget. L'ajout d'un site à La Marsa est une condition nécessaire (mais non suffisante) à sa couverture.
+* **Z07 non couverte par structure :** avec les sites candidats actuels et le rayon effectif de 6,34 km, aucune solution ne peut couvrir Z07 (Ezzahra), quel que soit le budget. L'ajout d'un site près d'Ezzahra est une condition nécessaire (mais non suffisante) à sa couverture.
 * **Pas d'incertitude :** le modèle est déterministe. Il ne prend pas en compte la probabilité de panne d'un capteur, ni l'évolution du risque d'inondation dans le temps.
 * **Coûts statiques :** les coûts d'installation sont des paramètres fixes, non issus de devis réels ni actualisés selon le site.
 

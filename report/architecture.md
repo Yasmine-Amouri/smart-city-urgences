@@ -72,7 +72,7 @@ Le résultat `ModuleResult` est un dictionnaire à cinq clés :
 
 ### 3.3 Identifiants
 
-Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le graphe routier (`N0001`, seul identifiant utilisé par `roads.csv`) et sa **zone** (`Z0001`) ou son **site** (`S0001`). Exemple : `N0001` = `Z0001` (Tunis). Le contrat précise lequel chaque sortie utilise : nœuds pour les temps et chemins de M8, zones pour les zones isolées, sites pour les bases de M3. Les données réelles ont des identifiants à 4 chiffres (2 322 zones, 216 sites), la ville fictive à 2 chiffres (`Z01`, `N01`).
+Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le graphe routier (`N0001`, seul identifiant utilisé par `roads.csv`) et sa **zone** (`Z0001`) ou son **site** (`S0001`). Exemple : `N0001` = `Z0001` (Tunis). Le contrat précise lequel chaque sortie utilise : nœuds pour les temps et chemins de M8, zones pour les zones isolées, sites pour les bases de M3. Les données réelles ont des identifiants à 4 chiffres (2 298 zones locales, 216 sites), la ville fictive à 2 chiffres (`Z01`, `N01`).
 
 ### 3.4 Mocks
 
@@ -105,7 +105,7 @@ Un même lieu a **deux identifiants** dans `nodes.csv` : son **nœud** dans le g
 
 | Dossier | Contenu | Usage |
 |---|---|---|
-| `data/base/` | `nodes.csv` (2 322 zones, 216 sites, coordonnées, population, risque, capacités, coûts), `roads.csv` (6 426 routes, temps, distance, inondée, sens) | données « réelles » de la Tunisie |
+| `data/base/` | `nodes.csv` (2 298 zones locales et 24 lignes agrégées « Gouvernorat … », 216 sites, coordonnées, population, risque, capacités, coûts), `roads.csv` (6 426 routes, temps, distance, inondée, sens) | données « réelles » de la Tunisie |
 | `data/mocks/` | ville fictive + sorties fictives de chaque module + paramètres (`m1_budget.json`, `m2_params.json`, `m7_params.json`…) | tests, développement en parallèle |
 | `data/synthetic/` | portefeuille de projets de M1 (`m1_projets.csv`) et son budget, générés par `scripts/generate_m1_synthetic.py` sur les zones réelles | M1 |
 | `data/scenarios/` | `S0.json` à `S5.json` : modifications de paramètres par scénario | analyse de scénarios |

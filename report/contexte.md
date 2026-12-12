@@ -72,11 +72,11 @@ L'inondation agit d'abord sur le **réseau routier** (M8), et ses effets se prop
 
 | Élément | Valeur |
 |---|---|
-| Zones habitées | 2 322 (communes et quartiers de Tunisie) |
+| Zones habitées | 2 298 (communes et quartiers de Tunisie, hors 24 lignes agrégées « Gouvernorat … ») |
 | Sites candidats (bases, hôpitaux, protection civile…) | 216 |
 | Routes | 6 426, dont **2 217 inondables (34,5 %)** |
-| Risque d'inondation des zones | de 6 à 10 (moyenne 8,5 ; 439 zones à risque maximal 10) |
-| Demande totale en vivres | 21 065 t |
+| Risque d'inondation des zones | de 6 à 10 (moyenne 8,5 ; 437 zones à risque maximal 10) |
+| Demande totale en vivres | 18 495 t |
 
 Les noms et coordonnées des lieux sont réels ; le réseau routier, les populations, les risques et les coûts sont générés selon des règles simples (voir le chapitre M8, §10). Pour rester dans les limites de la licence Gurobi, chaque étude porte sur **un gouvernorat** : les 40 zones les plus prioritaires (population × risque) autour de son centre et les 8 sites candidats les plus proches, sur le réseau routier complet. Tunis est le gouvernorat de référence du rapport.
 
