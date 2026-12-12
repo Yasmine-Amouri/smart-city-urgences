@@ -1,14 +1,19 @@
 """Tests M4 — ordonnancement des interventions (PLM)."""
 
+import sys
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from core.contracts import check_outputs
-from modules.m4_ordonnancement.model import construire_instance, solve
+RACINE = Path(__file__).resolve().parents[1]
+if str(RACINE) not in sys.path:
+    sys.path.insert(0, str(RACINE))
 
-MOCKS = Path(__file__).resolve().parents[1] / "data" / "mocks"
+from core.contracts import check_outputs  # noqa: E402
+from modules.m4_ordonnancement.model import construire_instance, solve  # noqa: E402
+
+MOCKS = RACINE / "data" / "mocks"
 TOL = 1e-6
 
 
